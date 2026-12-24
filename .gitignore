@@ -1,0 +1,5 @@
+/dist/
+/switchboard
+/.taste-skill/
+node_modules/
+/web-tests/*.png

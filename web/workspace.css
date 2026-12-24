@@ -1,0 +1,125 @@
+.workspace, .pane, .list, .detail { display:flex; flex-direction:column; min-height:0; overflow:hidden }
+.workspace { --queue:clamp(400px,round(36vw,16px),464px); --inset:16px; --reader:40px }
+.connection:not(:empty) { display:flex; justify-content:center; gap:8px; align-items:center; color:var(--amber); font-size:13px; padding-inline:var(--gutter) }
+.masthead, .projects, nav, .tabs { display:flex; align-items:center; flex:none }
+.masthead { gap:12px; height:64px; padding:0 var(--gutter) }
+.brand { flex:auto; min-width:max-content }
+.search-toggle, .compact-compose, .return, .outside .search { display:none }
+.search { display:flex; position:relative; align-items:center; width:224px; color:var(--muted) }
+.search:focus-within { width:min(560px,44vw) }
+.search input { min-height:36px; padding:4px 36px; background:var(--paper); border-color:var(--outline); color:var(--ink) }
+.search > svg { position:absolute; left:12px; width:16px; pointer-events:none }
+.search kbd { position:absolute; right:12px; padding:0 4px; font:inherit; border:1px solid var(--outline); border-radius:4px; pointer-events:none }
+.search button { position:absolute; right:0 }
+.search:has(input:placeholder-shown):not(:focus-within) button, .search:not(:has(input:placeholder-shown)) kbd, .search:focus-within kbd { display:none }
+.search input::-webkit-search-cancel-button { display:none }
+.compose { min-height:36px; padding:4px 12px; font-weight:600 }
+.projects:not([hidden]) { padding-inline:var(--gutter); height:48px; border-bottom:1px solid var(--divider); gap:8px }
+.projects[hidden] { display:none }
+.projects .tool { margin-right:-8px }
+.projects .active { color:var(--ink); background:var(--field) }
+.tabs { flex:1; overflow-x:auto; scrollbar-width:none; gap:32px; height:48px }
+.tabs button, nav button:not(.primary) { background:none; border:none; flex:none; color:var(--muted); padding:0; min-height:44px; outline-offset:-2px }
+.tabs button { position:relative; min-width:44px; max-width:min(200px,80%); height:100%; justify-content:flex-start }
+.tabs button[aria-pressed=true], nav button[aria-current=true] { color:var(--ink); font-weight:600 }
+.tabs button[aria-pressed=true]::after { content:''; position:absolute; inset:auto 0 0; height:3px; background:var(--accent); border-radius:4px }
+.tabs strong { color:var(--ink); font-size:13px }
+.tabs svg { width:16px; height:16px }
+.tabs strong:empty, .count:empty, .summary:empty { display:none }
+.pane { flex:1 }
+/* At 1024px: 400px queue + 608px reader + 16px edge. */
+.split { display:grid; height:100%; grid-template-columns:var(--queue) 1fr; padding:16px 16px 16px 0 }
+nav { gap:24px; margin-inline:var(--gutter); height:56px; border-bottom:1px solid var(--divider) }
+nav button { font-size:15px }
+nav .count { font-size:13px; font-weight:600; min-width:20px; padding:0 4px; background:var(--field); border-radius:6px }
+.summary, .totals { display:flex; align-items:center; justify-content:space-between; margin-inline:var(--gutter); color:var(--muted); font-size:13px }
+.summary .quiet { padding-inline:0 }
+.totals { margin-block:24px }
+.rows { flex:1; overflow:auto; overscroll-behavior:contain }
+.section-title { display:flex; align-items:center; gap:8px; padding:20px var(--gutter) 4px; font-size:20px; line-height:28px; letter-spacing:-.5px }
+.section-title:first-child { padding-top:24px }
+.section-title span { font-size:14px; font-weight:400; letter-spacing:0 }
+.row { position:relative; display:flex; align-items:start; justify-content:start; gap:12px; text-align:left; background:none; border:none; border-radius:12px; margin-inline:calc(var(--gutter) - var(--inset)); width:calc(100% - 2 * (var(--gutter) - var(--inset))); padding:12px var(--inset); font-weight:400 }
+.row.Decisions { padding-block:16px }
+.row:not([aria-current=true]):has(+ .row:not([aria-current=true]))::after { content:''; position:absolute; bottom:0; left:calc(var(--inset) + 32px); right:var(--inset); height:1px; background:var(--divider) }
+.row:not(:focus-visible):active, .row[aria-current=true] { background:var(--selected) }
+.row-content { display:grid; gap:4px; flex:1 }
+.row-content .line { align-items:start; justify-content:space-between }
+.subject { font-size:16px; letter-spacing:-.25px; font-weight:500; line-height:24px }
+.unread .subject, .row[aria-current=true] .subject { font-weight:600 }
+.row time { flex:none; color:var(--muted); font-size:13px; margin-top:2px }
+.symbol { display:grid; flex:none; width:20px; height:24px; place-items:center }
+.symbol svg { width:19px; height:19px }
+:is(.symbol, .metadata > *).Decisions { color:var(--amber) }
+:is(.symbol, .metadata > *).Warning { color:var(--red) }
+:is(.symbol, .metadata > *).Work { color:var(--blue) }
+:is(.symbol, .metadata > *):is(.Reply,.Threads) { color:var(--review) }
+:is(.symbol, .metadata > *):is(.Bot,.Done) { color:var(--teal) }
+.symbol.Clock { color:var(--muted) }
+.preview { font-size:15px; line-height:24px; color:var(--copy); display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+.metadata { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted) }
+.metadata > * + *::before { content:'·'; margin-right:8px; color:var(--muted) }
+.metadata strong, .metadata .warning { flex:none }
+.handled { width:calc(100% - var(--gutter) * 2); min-height:52px; justify-content:start; padding-inline:0; margin:16px var(--gutter) 0; font-size:15px; border:none; border-radius:0; border-top:1px solid var(--divider); background:none; color:var(--copy) }
+.detail { background:var(--paper); border:1px solid var(--divider); border-radius:16px }
+.detail > header { border-bottom:1px solid var(--divider); min-height:56px; margin-inline:var(--reader); color:var(--copy) }
+.detail > header .muted { flex:none; gap:4px; font-size:13px; margin-right:-8px }
+.detail .empty { flex:1 }
+article.stack { flex:1; overflow:auto; gap:32px; padding:24px var(--reader) 32px }
+article > * { max-width:800px }
+.title { display:grid; gap:12px }
+.title h2 { font-size:32px; letter-spacing:-.8px; line-height:40px }
+.title .metadata { flex-wrap:wrap; font-size:14px }
+.title svg { width:16px; height:16px }
+article dl { display:grid; grid-template-columns:auto 1fr; gap:8px 32px; padding-block:12px }
+dt { color:var(--muted) }
+article ul { padding-left:20px; margin:0 }
+article li { padding:4px 0 }
+article footer.line { flex-wrap:wrap; padding-top:24px; border-top:1px solid var(--divider) }
+article footer.line, article footer .line { gap:12px }
+.question { padding:16px; border-radius:12px; background:var(--subtle) }
+.question .body { font-size:17px; line-height:26px; margin-top:12px }
+.message + .message { padding-top:24px; border-top:1px solid var(--divider) }
+.message .bar { flex-wrap:wrap; margin-bottom:12px }
+@media (hover:hover) {
+  .row:not([aria-current=true]):hover { background:var(--field) }
+  .tabs button:hover, nav button:not(.primary):hover, .handled:hover, summary:hover { color:var(--ink) }
+}
+@media (width >= 1280px) {
+  .workspace { --reader:48px }
+}
+@media (width < 1024px) {
+  .workspace { --inset:8px; --reader:var(--gutter) }
+  .split { display:block; padding:0 }
+  .list, .detail { height:100%; border:none; border-radius:0 }
+  .reading .list, .split:not(.reading) .detail, .workspace:has(.reading) .projects { display:none }
+  .workspace:has(.reading) .masthead { border-bottom:1px solid var(--divider) }
+  .return { display:inline-flex; margin-left:-12px }
+  .detail > header .muted { margin-right:-12px; gap:0 }
+  .search input, .compose { min-height:44px }
+  article.stack { gap:24px }
+  article.stack:has(footer) { padding-bottom:0 }
+  .title h2 { font-size:26px; line-height:32px }
+  article footer.line { position:sticky; bottom:0; padding-block:16px; margin-top:auto; background:var(--paper) }
+  article footer .line { width:100% }
+  article footer button { flex:1; padding-inline:8px }
+}
+@media (width < 640px) {
+  .masthead { height:60px; gap:0; padding-right:4px }
+  .masthead .tool { color:var(--ink) }
+  .masthead .tool svg { width:20px; height:20px }
+  .masthead .search, .masthead.searching:not(.outside) > :not(.search), .compose, nav .count { display:none }
+  .search-toggle { display:inline-flex }
+  .masthead.searching:not(.outside) .search { display:flex; flex:1; margin-right:12px }
+  .masthead .search kbd { display:none }
+  .tabs { gap:16px }
+  nav { order:2; height:68px; margin:0; padding-inline:var(--gutter); border:none; border-top:1px solid var(--divider); gap:8px; justify-content:space-between }
+  nav button:not(.primary) { min-width:48px; flex-direction:column; gap:4px; font-size:13px }
+  nav button[aria-current=true] svg { color:var(--accent); stroke-width:2.4 }
+  nav svg { width:20px; height:20px }
+  .compact-compose { display:inline-flex; width:44px; border-radius:12px; padding:0; gap:0; font-size:0 }
+  .sheet { flex:1 }
+  .detail > header .line { gap:4px }
+  .detail > header .muted { gap:0 }
+  .title .metadata { font-size:13px }
+}

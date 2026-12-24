@@ -1,0 +1,7 @@
+*
+!dist
+dist/*
+!dist/linux-*
+!docker
+!docker/data
+!docker/data/.keep

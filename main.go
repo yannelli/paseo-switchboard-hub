@@ -1,0 +1,225 @@
+package main
+
+import (
+	"context"
+	"crypto/tls"
+	"embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/x/term"
+	"github.com/yannelli/paseo-switchboard-hub/internal/console"
+	"github.com/yannelli/paseo-switchboard-hub/internal/hub"
+	"golang.org/x/crypto/acme/autocert"
+	_ "golang.org/x/crypto/x509roots/fallback"
+)
+
+//go:embed web/*
+var web embed.FS
+
+func main() {
+	for ext, m := range map[string]string{".js": "text/javascript; charset=utf-8", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml"} {
+		if err := mime.AddExtensionType(ext, m); err != nil {
+			panic(err)
+		}
+	}
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "Switchboard:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	dir := os.Getenv("SWITCHBOARD_DATA")
+	if dir == "" {
+		dir = filepath.Join(base, "switchboard")
+	}
+	action := ""
+	args := os.Args[1:]
+	if len(args) > 0 {
+		action = args[0]
+		args = args[1:]
+	}
+	switch action {
+	case "help", "--help", "-h":
+		fmt.Println(`Switchboard • private inbox
+  switchboard                  Start setup or open the console
+  switchboard setup            Configure without serving
+  switchboard serve            Serve from SWITCHBOARD_DATA
+  switchboard manage           Open the management console
+  switchboard status           Print local device IDs and access
+  switchboard pair             Create a five-minute pairing code
+  switchboard approve ID       Verify the fingerprint first
+  switchboard grant ID PROJECT full|read|off
+  switchboard block|unblock ID OTHER_ID
+  switchboard pause|resume|revoke|push-test ID
+  switchboard rename|notes ID VALUE
+  switchboard backup           Save a database and configuration snapshot
+  switchboard restore PATH     Restore into a new SWITCHBOARD_DATA folder
+  switchboard lock|unlock      Stop or resume network access
+  switchboard version
+For unattended setup: switchboard setup --url https://hub.example.com --listen 127.0.0.1:8787`)
+		return nil
+	case "version", "--version":
+		fmt.Println(hub.Version)
+		return nil
+	case "restore":
+		if len(args) != 1 {
+			return errors.New("pass a backup directory")
+		}
+		return hub.Restore(args[0], dir)
+	}
+	dir, err = filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	cfg, err := hub.ReadConfig(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if action == "setup" && err == nil {
+		return errors.New("already configured; use manage")
+	}
+	if os.IsNotExist(err) {
+		switch action {
+		case "", "setup":
+			if len(args) == 0 {
+				cfg, err = console.Setup()
+				if err != nil {
+					return err
+				}
+			} else {
+				flags := flag.NewFlagSet("setup", flag.ContinueOnError)
+				flags.StringVar(&cfg.URL, "url", "http://localhost:8787", "public origin")
+				flags.StringVar(&cfg.Listen, "listen", "127.0.0.1:8787", "HTTP bind behind proxy")
+				flags.StringVar(&cfg.Email, "email", "", "contact")
+				flags.StringVar(&cfg.BackupDir, "backups", "", "backup directory")
+				if err = flags.Parse(args); err != nil {
+					return err
+				}
+			}
+			if err = hub.SaveConfig(dir, cfg); err != nil {
+				return err
+			}
+			cfg, err = hub.ReadConfig(dir)
+			if err != nil {
+				return err
+			}
+		case "serve":
+			if os.Getenv("SWITCHBOARD_CONTAINER") != "1" {
+				return errors.New("run switchboard setup first")
+			}
+			fmt.Println("Waiting for setup. With Compose, run: docker compose exec switchboard switchboard setup")
+			for os.IsNotExist(err) {
+				time.Sleep(time.Second)
+				cfg, err = hub.ReadConfig(dir)
+			}
+			if err != nil {
+				return err
+			}
+		default:
+			return errors.New("run switchboard setup first")
+		}
+	}
+	h, err := hub.Open(dir, cfg)
+	if err != nil {
+		return err
+	}
+	defer h.Close()
+	switch action {
+	case "setup":
+		fmt.Println("Configured", cfg.URL)
+		return nil
+	case "manage":
+		return console.Manage(h)
+	case "", "serve":
+		return serve(h, cfg, dir, action == "")
+	case "status":
+		s, err := h.Snapshot()
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(s)
+	}
+	c := console.Command{Action: action}
+	if len(args) > 0 {
+		c.ID = args[0]
+	}
+	if action == "grant" {
+		if len(args) != 3 {
+			return errors.New("grant ID PROJECT full|read|off")
+		}
+		c.Project = args[1]
+		c.Value = args[2]
+	} else if len(args) > 1 {
+		c.Value = strings.Join(args[1:], " ")
+	}
+	result, err := h.Do(c)
+	if err == nil && result != "" {
+		fmt.Println(result)
+	}
+	return err
+}
+
+func serve(h *hub.Hub, c console.Config, dir string, interactive bool) error {
+	assets, err := fs.Sub(web, "web")
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", c.Listen)
+	if err != nil {
+		if interactive && term.IsTerminal(os.Stdin.Fd()) {
+			fmt.Println("Listen address unavailable. Opening local management.")
+			return console.Manage(h)
+		}
+		return err
+	}
+	defer ln.Close()
+	server := &http.Server{Handler: h.Handler(assets), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 16384}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	done := make(chan error, 3)
+	if c.AutoTLS {
+		u, _ := url.Parse(c.URL)
+		mgr := &autocert.Manager{Prompt: autocert.AcceptTOS, Cache: autocert.DirCache(filepath.Join(dir, "certs")), HostPolicy: autocert.HostWhitelist(u.Hostname()), Email: c.Email}
+		server.TLSConfig = mgr.TLSConfig()
+		server.TLSConfig.MinVersion = tls.VersionTLS12
+		challenge := &http.Server{Addr: ":80", Handler: mgr.HTTPHandler(http.NotFoundHandler()), ReadHeaderTimeout: 5 * time.Second}
+		defer challenge.Close()
+		go func() { done <- challenge.ListenAndServe() }()
+		go func() { done <- server.ServeTLS(ln, "", "") }()
+	} else {
+		go func() { done <- server.Serve(ln) }()
+	}
+	fmt.Println("Switchboard", hub.Version, c.URL)
+	go h.Maintain(ctx)
+	if interactive && term.IsTerminal(os.Stdin.Fd()) {
+		go func() { done <- console.Manage(h) }()
+	}
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+	}
+	stop, finish := context.WithTimeout(context.Background(), 5*time.Second)
+	defer finish()
+	if e := server.Shutdown(stop); e != nil {
+		return e
+	}
+	return err
+}

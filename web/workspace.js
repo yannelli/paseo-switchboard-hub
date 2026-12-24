@@ -1,0 +1,259 @@
+import {age, badge, button, dialog, el, field, icon, input, logo, main, mobile, modal, select, stamp, tool} from './ui.js'
+import {threads, stale} from './model.js'
+import {address, canReply, compose, reader, symbol} from './reader.js'
+import {network, settings} from './settings.js'
+
+const sections = ['Decisions','Work','Threads']
+
+function queueRow(group, current, open) {
+  const {root, latest, section, unread, peer} = group
+  const {name, label} = symbol(group)
+  const node = button('', () => open(group), `row ${section}`)
+  node.setAttribute('aria-current', String(group === current))
+  if (unread) node.classList.add('unread')
+  const subject = root.body.title
+  const preview = section === 'Decisions' ? root.body.text : null
+  const metadata = el('span','metadata',el('strong',name,label),
+    el('span','truncate', [root.project,address(group)].join(' · ')),stale(peer) && el('span','warning','Stale'))
+  const title = el('span','line', el('span','subject',subject),el('time','',age(latest.created)))
+  node.append(el('span', `symbol ${name}`,icon(name)),el('span','row-content',title,
+    preview && preview !== subject && el('span','preview',preview),metadata))
+  node.title = [unread && 'Unread', section, stamp(latest.created)].filter(Boolean).join(' · ')
+  return node
+}
+
+export function workspace(app) {
+  let view = 'Inbox', tab = '', project = '', host = '', status = '', selected, visible = [], current, groups
+  let previousSettings, previousDetail, lastScroll = 0
+  const pane = el('div','pane')
+  const rows = el('div','rows')
+  const detail = el('div','detail')
+  const summary = el('div','summary')
+  const list = el('div','list',summary,rows)
+  const split = el('div','split',list,detail)
+  const tabs = el('div','tabs')
+  const filters = tool('Filters', filterDialog)
+  const projects = el('div','projects', tabs, filters)
+  const connectivity = el('div','connection')
+  const search = input({type:'search', placeholder:'Search Switchboard', ariaLabel:'Search inbox', autocomplete:'off'})
+  const searchBox = el('div','search',icon('Search'),search,el('kbd','','/'),tool('Close', closeSearch))
+  search.oninput = reset
+  search.onblur = event => {
+    if (!search.value && !searchBox.contains(event.relatedTarget)) header.classList.remove('searching')
+  }
+  const add = () => compose(app, project && view === 'Inbox' ? {project} : null)
+  const count = el('span','count')
+  const destinations = ['Inbox','Network','Settings']
+  const buttons = destinations.map(name => button(name, () => navigate(name), '', name))
+  buttons[0].ariaLabel = 'Inbox'
+  buttons[0].append(count)
+  const nav = el('nav','',...buttons,button('Compose',add,'primary compact-compose','Plus'))
+  list.prepend(nav)
+  const refresh = tool('Refresh', async () => {
+    refresh.disabled = true
+    try { await app.refresh() } finally { refresh.disabled = false }
+  })
+  const header = el('header','masthead',el('div','brand',logo(),'Switchboard'), refresh,
+    tool('Search',openSearch,'search-toggle'),searchBox,button('Compose',add,'compose','Plus'))
+  main.className = 'workspace'
+  main.replaceChildren(connectivity,header,projects,pane)
+
+  function openSearch() {
+    if (view !== 'Inbox') navigate('Inbox')
+    if (mobile.matches && selected) {
+      if (history.state?.reader) history.replaceState(null,'','/')
+      close()
+    }
+    header.classList.add('searching')
+    search.focus()
+  }
+  function closeSearch() {
+    search.value = ''
+    search.blur()
+    header.classList.remove('searching')
+    reset()
+  }
+  function navigate(name) {
+    document.querySelector('#notice').textContent = ''
+    view = name
+    selected = null
+    previousSettings = null
+    update()
+  }
+  function reset() {
+    selected = null
+    lastScroll = rows.scrollTop = 0
+    draw()
+  }
+  function filterDialog() {
+    const {peers,self} = app.cache.state
+    const device = select('Host', [['','All hosts'],...peers.map(peer => [peer.id,peer.name])], host)
+    const scope = select('Project', [['','All projects'],...Object.keys(self.projects).map(p => [p,p])],project)
+    const state = select('View', [['','Open'],['Unread','Unread'],['Handled','Handled']], status)
+    const section = select('Queue', [['','All'],...sections.map(name => [name,name])],tab)
+    const apply = clear => {
+      host = clear ? '' : device.value
+      project = clear ? '' : scope.value
+      status = clear ? '' : state.value
+      tab = clear ? '' : section.value
+      dialog.close()
+      reset()
+      tabs.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})
+    }
+    modal('Filters',el('div','stack',field('Host',device),field('Project',scope),
+      el('div','pair',field('Queue',section),field('View',state)),
+      el('div','bar',button('Reset', () => apply(true),'quiet'),button('Apply', () => apply(false),'primary'))))
+  }
+  function open(group) {
+    if (!group) return
+    if (!selected && mobile.matches) {
+      lastScroll = rows.scrollTop
+      history.pushState({reader:true}, '', '/')
+    }
+    selected = group.key
+    if (group.unread) app.run(async () => { await app.mark(group,'read'); update() })
+    draw()
+    if (mobile.matches) detail.querySelector('button')?.focus({preventScroll:true})
+    else rows.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'})
+  }
+  function close() {
+    selected = null
+    draw()
+    rows.scrollTop = lastScroll
+  }
+  function back() {
+    if (history.state?.reader) history.back()
+    else close()
+  }
+  function move(offset) {
+    const index = visible.indexOf(current)
+    open(visible[index < 0 ? 0 : index + offset])
+  }
+  function drawProjects(matches) {
+    const keys = ['', ...Object.keys(app.cache.state.self.projects)]
+    if (keys.length !== tabs.children.length || keys.some((key,i) => tabs.children[i].value !== key)) {
+      tabs.replaceChildren(...keys.map(key => {
+        const node = button('', () => { project = key; reset() }, '', key ? 'Project' : 'All')
+        node.append(el('span','truncate', key || 'All'),el('strong'))
+        node.value = key
+        node.lastChild.ariaHidden = 'true'
+        node.title = key || 'All projects'
+        return node
+      }))
+    }
+    const decisions = new Map()
+    for (const group of matches) {
+      if (group.section !== 'Decisions' || group.handled) continue
+      const key = group.root.project
+      decisions.set(key,(decisions.get(key) || 0) + 1)
+    }
+    for (const node of tabs.children) {
+      node.ariaPressed = String(node.value === project)
+      node.lastChild.textContent = decisions.get(node.value) || ''
+    }
+  }
+  function draw() {
+    const query = search.value.trim().toLowerCase()
+    const scope = app.cache.state.peers.find(p => p.id === host)?.name
+    const filter = [scope,tab,status].filter(Boolean).join(' · ')
+    filters.classList.toggle('active',Boolean(filter))
+    const matches = groups.filter(group => {
+      if ((tab && group.section !== tab) || (host && group.peer.id !== host)) return false
+      if (status === 'Unread' && !group.unread && group.key !== selected) return false
+      return !query || [address(group),group.root.project,...group.messages.flatMap(({body}) =>
+        [body.title,body.text,body.owner,body.status,body.ref,...(body.history || [])])].join(' ').toLowerCase().includes(query)
+    })
+    drawProjects(matches)
+    const scoped = matches.filter(group => !project || group.root.project === project)
+    const handled = scoped.filter(group => group.handled).length
+    const unread = scoped.filter(group => group.unread).length
+    count.textContent = unread || ''
+    count.title = `${unread} unread`
+    const queues = sections.map(name => scoped.filter(group => group.section === name && group.handled === (status === 'Handled')))
+    visible = queues.flat()
+    current = visible.find(group => group.key === selected) || (!mobile.matches && visible[0])
+    if (!current) selected = null
+    split.classList.toggle('reading',Boolean(selected))
+    header.classList.toggle('searching', !(mobile.matches && selected) && Boolean(search.value || document.activeElement === search))
+    const total = el('span','',`${visible.length} ${visible.length === 1 ? 'item' : 'items'}`)
+    summary.replaceChildren()
+    if (filter || query) summary.append(button(filter || 'Search results',filterDialog,'quiet'), total)
+    const focus = rows.contains(document.activeElement)
+    const position = rows.scrollTop
+    const items = []
+    for (const queue of queues) {
+      if (!queue.length) continue
+      items.push(el(items.length ? 'h2' : 'h1','section-title',queue[0].section,el('span','muted',queue.length)),
+        ...queue.map(group => queueRow(group,current,open)))
+    }
+    if (!visible.length) items.push(el('h1','empty',groups.length ? 'No matching activity.' : 'No activity yet.'))
+    if (handled && status !== 'Handled') items.push(button(`Handled · ${handled}`, () => { status = 'Handled'; reset() }, 'handled','Done'))
+    if (!summary.childNodes.length) items.push(el('div','totals',total))
+    rows.replaceChildren(...items)
+    rows.scrollTop = position
+    if (focus) rows.querySelector('[aria-current=true]')?.focus({preventScroll:true})
+    if (!current) {
+      previousDetail = null
+      detail.replaceChildren(el('div','empty',icon('Inbox'),el('p','','No conversation selected.')))
+      return
+    }
+    const index = visible.indexOf(current)
+    const key = JSON.stringify([current.key,current.latest.id,current.root.id,current.peer,app.offline,
+      app.cache.state.self.projects,current.handled,index,visible.length])
+    if (key === previousDetail) return
+    previousDetail = key
+    const prev = tool('Back', () => move(-1))
+    prev.ariaLabel = prev.title = 'Previous item'
+    prev.disabled = !index
+    const next = tool('Next', () => move(1))
+    next.disabled = index === visible.length - 1
+    const returnToList = tool('Previous', back,'return')
+    returnToList.ariaLabel = returnToList.title = 'Back to inbox'
+    detail.replaceChildren(el('header','bar',el('div','line',returnToList,icon('Project'),el('span','truncate',current.root.project)),
+      el('div','line muted',`${index+1} of ${visible.length}`,prev,next)),reader(app,current,update))
+  }
+  function update() {
+    const {state, synced} = app.cache
+    if (host && !state.peers.some(peer => peer.id === host)) host = ''
+    if (!Object.hasOwn(state.self.projects, project)) project = ''
+    groups = threads(app.cache,app.marks)
+    badge(groups.filter(g => g.unread).length)
+    connectivity.replaceChildren()
+    if (app.offline) connectivity.append(el('span','',`Offline · Last synced ${stamp(synced)}`),button('Retry',app.refresh,'quiet'))
+    buttons.forEach((node,i) => node.setAttribute('aria-current', String(destinations[i] === view)))
+    projects.hidden = view !== 'Inbox'
+    header.classList.toggle('outside',view !== 'Inbox')
+    if (view === 'Inbox') {
+      if (!pane.contains(split)) { list.prepend(nav); pane.replaceChildren(split) }
+      draw()
+    } else {
+      const key = JSON.stringify([view,app.offline,state.passkey,state.self.projects,state.vapid,
+        state.peers.map(({seen,...peer}) => peer)])
+      if (previousSettings !== key) {
+        pane.replaceChildren(nav,view === 'Network' ? network(app) : settings(app))
+        previousSettings = key
+      }
+    }
+  }
+  window.onpopstate = () => { if (main.contains(nav) && view === 'Inbox') close() }
+  mobile.onchange = () => { if (main.contains(nav)) update() }
+  window.onkeydown = event => {
+    if (!main.contains(nav) || dialog.open || event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.target.matches('input,textarea,select')) {
+      if (event.key === 'Escape') event.target === search ? closeSearch() : event.target.blur()
+      return
+    }
+    if (event.key === 'c') return add()
+    if (view !== 'Inbox') return
+    switch (event.key) {
+      case '/': openSearch(); break
+      case 'j': case 'ArrowDown': move(1); break
+      case 'k': case 'ArrowUp': move(-1); break
+      case 'Escape': back(); break
+      case 'r': if (current && canReply(app,current)) compose(app,null,current); break
+      default: return
+    }
+    event.preventDefault()
+  }
+  return {update, inbox: () => navigate('Inbox')}
+}

@@ -1,0 +1,210 @@
+package hub
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+func (h *Hub) Handler(assets fs.FS) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/{op}", h.api)
+	mux.HandleFunc("GET /api/watch", h.watch)
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		if h.db.PingContext(r.Context()) != nil {
+			http.Error(w, "unavailable", 503)
+			return
+		}
+		w.WriteHeader(204)
+	})
+	mux.Handle("GET /", http.FileServerFS(assets))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' wss://"+h.origin.Host+" ws://"+h.origin.Host+"; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
+		if r.Host != h.origin.Host || (r.Header.Get("Origin") != "" && r.Header.Get("Origin") != h.config.URL) {
+			http.Error(w, "Wrong origin.", 403)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func decode(r *http.Request, v any) error {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if dec.Decode(v) != nil || dec.Decode(&struct{}{}) != io.EOF {
+		return invalid
+	}
+	return nil
+}
+
+func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 65536)
+	op := r.PathValue("op")
+	var out any
+	var changed []string
+	var actor string
+	err := h.transaction(func(tx *sql.Tx) error {
+		if op == "pair" {
+			var v pairing
+			if err := decode(r, &v); err != nil {
+				return err
+			}
+			var err error
+			out, err = h.pair(tx, v)
+			return err
+		}
+		raw := r.Header.Get("Authorization")
+		token, ok := strings.CutPrefix(raw, "Bearer ")
+		if !ok {
+			return unauthorized
+		}
+		d, err := h.authenticate(tx, token, r.Header.Get("X-Unlock"), op == "login" || op == "unlock")
+		if err != nil {
+			return err
+		}
+		actor = d.Name
+		switch op {
+		case "state":
+			out, err = h.state(tx, d)
+		case "publish":
+			var p Profile
+			if err = decode(r, &p); err == nil {
+				err = publish(d, p)
+			}
+		case "send":
+			var p packet
+			if err = decode(r, &p); err == nil {
+				out, err = h.send(tx, d, p)
+				changed = []string{p.To, p.From}
+			}
+		case "inbox":
+			var q struct{ After int64 }
+			if err = decode(r, &q); err == nil {
+				out, err = inbox(tx, d, q.After)
+			}
+		case "ack":
+			var q struct{ IDs []string }
+			if err = decode(r, &q); err == nil {
+				changed, err = ack(tx, d, q.IDs)
+			}
+		case "notifications":
+			err = subscribe(d, r)
+		case "register", "enroll", "login", "unlock":
+			out, err = h.passkey(d, op, r)
+		default:
+			return invalid
+		}
+		if err != nil {
+			return err
+		}
+		return d.save(tx)
+	})
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		var p *problem
+		if !errors.As(err, &p) {
+			log.Printf("request %s failed: %v", op, err)
+			p = &problem{500, "Hub unavailable."}
+		}
+		if actor != "" && p.code == 403 {
+			if e := h.transaction(func(tx *sql.Tx) error { return audit(tx, "Denied "+op+" by "+actor) }); e != nil {
+				log.Print(e)
+			}
+		}
+		w.WriteHeader(p.code)
+		out = map[string]string{"error": p.msg}
+	} else {
+		for _, id := range changed {
+			h.signal(id)
+		}
+	}
+	if err = json.NewEncoder(w).Encode(out); err != nil {
+		log.Print(err)
+	}
+}
+
+func (h *Hub) signal(id string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for k, subs := range h.watchers {
+		if id == "" || k == id {
+			for ch := range subs {
+				select {
+				case ch <- true:
+				default:
+				}
+			}
+		}
+	}
+}
+
+// Sockets carry a refresh hint only. The normal inbox authorization runs on every fetch.
+func (h *Hub) watch(w http.ResponseWriter, r *http.Request) {
+	c, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer c.CloseNow()
+	c.SetReadLimit(2048)
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	_, raw, err := c.Read(ctx)
+	cancel()
+	var auth struct{ Token, Session string }
+	if err != nil || json.Unmarshal(raw, &auth) != nil {
+		return
+	}
+	var id string
+	verify := func() error {
+		return h.transaction(func(tx *sql.Tx) error {
+			d, err := h.authenticate(tx, auth.Token, auth.Session, false)
+			if err != nil {
+				return err
+			}
+			id = d.ID
+			return d.save(tx)
+		})
+	}
+	if verify() != nil {
+		return
+	}
+	h.mu.Lock()
+	ch := make(chan bool, 1)
+	if h.watchers[id] == nil {
+		h.watchers[id] = map[chan bool]bool{}
+	}
+	h.watchers[id][ch] = true
+	h.mu.Unlock()
+	defer func() { h.mu.Lock(); delete(h.watchers[id], ch); h.mu.Unlock() }()
+	closed := c.CloseRead(r.Context())
+	tick := time.NewTicker(25 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-closed.Done():
+			return
+		case <-tick.C:
+		case <-ch:
+		}
+		if verify() != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+		err = c.Write(ctx, websocket.MessageText, []byte("refresh"))
+		cancel()
+		if err != nil {
+			return
+		}
+	}
+}
