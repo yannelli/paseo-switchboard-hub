@@ -7,8 +7,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"log"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -20,7 +20,8 @@ func (h *Hub) Handler(assets fs.FS) http.Handler {
 	mux.HandleFunc("POST /api/{op}", h.api)
 	mux.HandleFunc("GET /api/watch", h.watch)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		if h.db.PingContext(r.Context()) != nil {
+		if err := h.db.PingContext(r.Context()); err != nil {
+			h.logFailure("health check", err)
 			http.Error(w, "unavailable", 503)
 			return
 		}
@@ -75,12 +76,14 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		actor = d.Name
+		save := d.seenDue
 		switch op {
 		case "state":
 			out, err = h.state(tx, d)
 		case "publish":
 			var p Profile
 			if err = decode(r, &p); err == nil {
+				save = save || !reflect.DeepEqual(d.Profile, p)
 				err = publish(d, p)
 			}
 		case "send":
@@ -101,12 +104,14 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 			}
 		case "notifications":
 			err = subscribe(d, r)
+			save = true
 		case "register", "enroll", "login", "unlock":
 			out, err = h.passkey(d, op, r)
+			save = true
 		default:
 			return invalid
 		}
-		if err != nil {
+		if err != nil || !save {
 			return err
 		}
 		return d.save(tx)
@@ -115,12 +120,12 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var p *problem
 		if !errors.As(err, &p) {
-			log.Printf("request %s failed: %v", op, err)
+			h.logFailure("API request", err)
 			p = &problem{500, "Hub unavailable."}
 		}
 		if actor != "" && p.code == 403 {
-			if e := h.transaction(func(tx *sql.Tx) error { return audit(tx, "Denied "+op+" by "+actor) }); e != nil {
-				log.Print(e)
+			if e := h.logDenial(op, actor); e != nil {
+				h.logFailure("denial audit", e)
 			}
 		}
 		w.WriteHeader(p.code)
@@ -131,7 +136,7 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err = json.NewEncoder(w).Encode(out); err != nil {
-		log.Print(err)
+		h.logFailure("API response", err)
 	}
 }
 
@@ -150,6 +155,26 @@ func (h *Hub) signal(id string) {
 	}
 }
 
+func (h *Hub) verifyWatch(token, session string) (string, error) {
+	var id string
+	err := h.transaction(func(tx *sql.Tx) error {
+		d, err := h.authenticate(tx, token, session, false)
+		if err != nil {
+			return err
+		}
+		id = d.ID
+		if d.seenDue {
+			return d.save(tx)
+		}
+		return nil
+	})
+	var p *problem
+	if err != nil && !errors.As(err, &p) {
+		h.logFailure("socket verification", err)
+	}
+	return id, err
+}
+
 // Sockets carry a refresh hint only. The normal inbox authorization runs on every fetch.
 func (h *Hub) watch(w http.ResponseWriter, r *http.Request) {
 	c, err := websocket.Accept(w, r, nil)
@@ -165,18 +190,8 @@ func (h *Hub) watch(w http.ResponseWriter, r *http.Request) {
 	if err != nil || json.Unmarshal(raw, &auth) != nil {
 		return
 	}
-	var id string
-	verify := func() error {
-		return h.transaction(func(tx *sql.Tx) error {
-			d, err := h.authenticate(tx, auth.Token, auth.Session, false)
-			if err != nil {
-				return err
-			}
-			id = d.ID
-			return d.save(tx)
-		})
-	}
-	if verify() != nil {
+	id, err := h.verifyWatch(auth.Token, auth.Session)
+	if err != nil {
 		return
 	}
 	h.mu.Lock()
@@ -197,7 +212,7 @@ func (h *Hub) watch(w http.ResponseWriter, r *http.Request) {
 		case <-tick.C:
 		case <-ch:
 		}
-		if verify() != nil {
+		if _, err := h.verifyWatch(auth.Token, auth.Session); err != nil {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)

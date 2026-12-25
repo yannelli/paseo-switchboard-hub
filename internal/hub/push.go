@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -105,6 +104,12 @@ func queueNotice(tx *sql.Tx, d *device, e event) error {
 	return err
 }
 
+var errPushSend = errors.New("could not send notification")
+
+type pushStatus int
+
+func (s pushStatus) Error() string { return fmt.Sprintf("push service returned %d", s) }
+
 func (h *Hub) notify(id, msgID string, digest bool) error {
 	var sub *push.Subscription
 	err := h.transaction(func(tx *sql.Tx) error {
@@ -161,11 +166,11 @@ func (h *Hub) notify(id, msgID string, digest bool) error {
 	}
 	res, err := push.SendNotificationWithContext(context.Background(), message, sub, &push.Options{TTL: 3600, Subscriber: contact, VAPIDPublicKey: h.public, VAPIDPrivateKey: h.private, HTTPClient: client})
 	if err != nil {
-		return errors.New("could not send notification")
+		return errPushSend
 	}
 	defer res.Body.Close()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("push service returned %d", res.StatusCode)
+		return pushStatus(res.StatusCode)
 	}
 	return nil
 }
@@ -194,7 +199,7 @@ func (h *Hub) flush() error {
 			return err
 		}
 		if err = h.notify(id, key, digest); err != nil && err != denied {
-			log.Print(err)
+			h.logFailure("push", err)
 		}
 	}
 	return nil
@@ -203,19 +208,26 @@ func (h *Hub) Maintain(ctx context.Context) {
 	tick := time.NewTicker(3 * time.Second)
 	defer tick.Stop()
 	last := time.Time{}
+	lastLog := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case t := <-tick.C:
+			if t.Sub(lastLog) >= time.Minute {
+				if err := h.flushLogs(); err != nil {
+					h.logFailure("denial summary", err)
+				}
+				lastLog = t
+			}
 			if t.Sub(last) >= time.Minute {
 				if err := h.clean(); err != nil {
-					log.Print(err)
+					h.logFailure("cleanup", err)
 				}
 				last = t
 			}
 			if err := h.flush(); err != nil {
-				log.Print(err)
+				h.logFailure("push queue", err)
 			}
 		}
 	}

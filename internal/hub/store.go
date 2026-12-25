@@ -21,12 +21,13 @@ import (
 	push "github.com/SherClockHolmes/webpush-go"
 	"github.com/go-webauthn/webauthn/protocol"
 	wa "github.com/go-webauthn/webauthn/webauthn"
-	_ "github.com/ncruces/go-sqlite3/driver"
+	"github.com/ncruces/go-sqlite3"
+	"github.com/ncruces/go-sqlite3/driver"
 	"github.com/yannelli/paseo-switchboard-hub/internal/console"
 	_ "time/tzdata"
 )
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 const schema = `
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT UNIQUE, token TEXT UNIQUE, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS invites (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
@@ -49,6 +50,7 @@ type Hub struct {
 	mu              sync.Mutex
 	watchers        map[string]map[chan bool]bool
 	attempts        []time.Time
+	logs            hubLogs
 }
 
 type Endpoint struct {
@@ -84,6 +86,7 @@ type device struct {
 	UnlockUntil   int64
 	Subscription  *push.Subscription
 	Prefs         Preferences
+	seenDue       bool
 }
 
 var slug = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,62}$")
@@ -117,7 +120,10 @@ func Open(dir string, c console.Config) (*Hub, error) {
 	if err = os.Chmod(file, 0600); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite3", file)
+	db, err := driver.Open(file, func(conn *sqlite3.Conn) error {
+		return conn.Exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
+			PRAGMA wal_autocheckpoint=1000; PRAGMA journal_size_limit=4194304;`)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +136,10 @@ func Open(dir string, c console.Config) (*Hub, error) {
 	return h, nil
 }
 func (h *Hub) init() error {
-	if _, err := h.db.Exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;" + schema); err != nil {
+	if _, err := h.db.Exec(schema); err != nil {
+		return err
+	}
+	if _, err := h.db.Exec(trimAudit, auditLimit); err != nil {
 		return err
 	}
 	var err error
@@ -149,7 +158,7 @@ func (h *Hub) init() error {
 	}
 	return h.db.QueryRow("SELECT private,public FROM settings WHERE id=1").Scan(&h.private, &h.public)
 }
-func (h *Hub) Close() error { return h.db.Close() }
+func (h *Hub) Close() error { return errors.Join(h.flushLogs(), h.db.Close()) }
 
 type problem struct {
 	code int
@@ -227,10 +236,6 @@ func list(tx *sql.Tx) ([]*device, error) {
 	}
 	return out, rows.Err()
 }
-func audit(tx *sql.Tx, line string) error {
-	_, err := tx.Exec("INSERT INTO audit(line) VALUES(?)", time.Now().UTC().Format(time.RFC3339)+" "+line)
-	return err
-}
 func (h *Hub) authenticate(tx *sql.Tx, token, session string, unlock bool) (*device, error) {
 	if err := checkEnabled(tx); err != nil {
 		return nil, err
@@ -265,7 +270,9 @@ func (h *Hub) authenticate(tx *sql.Tx, token, session string, unlock bool) (*dev
 	if d.Credential != nil && !unlock && (session == "" || hash(session) != d.UnlockHash || d.UnlockUntil <= now()) {
 		return nil, &problem{423, "Unlock with your passkey."}
 	}
-	d.Seen = now()
+	t := now()
+	d.seenDue = t < d.Seen || t-d.Seen >= 30000
+	d.Seen = t
 	d.Online = true
 	return d, nil
 }

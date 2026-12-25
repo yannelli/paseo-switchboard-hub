@@ -46,7 +46,7 @@ func (h *Hub) Snapshot() (s console.Dashboard, err error) {
 			if e = rows.Scan(&line); e != nil {
 				return e
 			}
-			s.Audit = append(s.Audit, line)
+			s.Audit = append(s.Audit, logLine(line))
 		}
 		return rows.Err()
 	})
@@ -227,7 +227,6 @@ func (h *Hub) clean() error {
 				return err
 			}
 		}
-		_, err := tx.Exec("DELETE FROM audit WHERE seq<(SELECT max(seq)-5000 FROM audit)")
-		return err
+		return nil
 	})
 }
