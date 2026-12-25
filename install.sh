@@ -40,7 +40,7 @@ main() {
   actual=$(hash < "$tmp/switchboard-setup.zip")
   [ "${actual%% *}" = "$expected" ] || fail "Switchboard checksum mismatch. Setup stopped."
   unzip -q "$tmp/switchboard-setup.zip" -d "$tmp"
-  sh "$tmp/switchboard/setup.sh" "$mode"
+  SWITCHBOARD_DOWNLOAD_SHA256="$expected" sh "$tmp/switchboard/setup.sh" "$mode"
 }
 
 # Only curl | sh consumes stdin. A file can receive answers on stdin.

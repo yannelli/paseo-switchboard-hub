@@ -55,6 +55,8 @@ type project struct {
 	*wizard
 	name, port, bind string
 	running          bool
+	labels           map[string]string
+	sourceDir        string
 }
 
 func (w *wizard) compose(manage bool) error {
@@ -96,10 +98,7 @@ func (w *wizard) compose(manage bool) error {
 	if err = p.checkUnused(); err != nil {
 		return err
 	}
-	if err = p.checkConfig(); err != nil {
-		return err
-	}
-	if err = p.invoke("up", "-d", "--build", "--no-recreate", "switchboard"); err != nil {
+	if err = p.deploy(false); err != nil {
 		return err
 	}
 	if err = p.invoke("exec", "-T", "switchboard", "switchboard", "setup", "--url", origin, "--listen", ":8787", access); err != nil {
@@ -119,7 +118,7 @@ func (w *wizard) compose(manage bool) error {
 }
 
 func (p *project) command(args ...string) *exec.Cmd {
-	base := []string{"compose", "--project-name", p.name, "--file", filepath.Join(p.root, "compose.yaml")}
+	base := []string{"compose", "--project-name", p.name, "--file", filepath.Join(cmp.Or(p.sourceDir, p.root), "compose.yaml")}
 	c := exec.Command("docker", append(base, args...)...)
 	c.Env = append(os.Environ(), "SWITCHBOARD_PORT="+p.port, "SWITCHBOARD_BIND="+p.bind, "COMPOSE_DISABLE_ENV_FILE=1", "COMPOSE_REMOVE_ORPHANS=0")
 	return c
@@ -246,6 +245,7 @@ func (p *project) inspect() error {
 		c.Mounts[0].Destination != "/data" || c.Mounts[0].Name != p.name+"_switchboard" || len(ports) != 1 {
 		return errors.New("project does not match a local Switchboard deployment")
 	}
+	p.labels = c.Config.Labels
 	p.running = c.State.Running
 	p.bind, p.port, err = composeListen(ports[0].HostIP + ":" + ports[0].HostPort)
 	return err
@@ -274,18 +274,7 @@ func (p *project) manage() error {
 				return err
 			}
 		}
-		if err = p.checkConfig(); err != nil {
-			return err
-		}
-		if !p.running {
-			if err = p.invoke("start", "switchboard"); err != nil {
-				return err
-			}
-		}
-		if err = p.invoke("exec", "-T", "switchboard", "switchboard", "backup"); err != nil {
-			return err
-		}
-		return p.invoke("up", "-d", "--build", "switchboard")
+		return p.deploy(true)
 	case "manage":
 		cmd := p.command("exec", "switchboard", "switchboard", action)
 		cmd.Stdin = p.in
