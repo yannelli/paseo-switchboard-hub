@@ -101,11 +101,19 @@ async function run(task, message = 'Could not save. Try again.') {
     } else notify(message)
   }
 }
+// Keep only a replay cursor for agent copies. They require live access to both hosts.
+function offlineCache(cache) {
+  const first = cache.events.find(event => event.kind === 'observe')
+  if (!first) return cache
+  return {...cache, observeSeq:cache.observeSeq ?? first.seq, events:cache.events.filter(event => event.kind !== 'observe')}
+}
 function persist(values) {
+  if (values.cache) values.cache = offlineCache(values.cache)
   return save(credentials.id, values)
 }
 function show(offline) {
-  app.offline = offline
+  app.offline = offline || !navigator.onLine
+  if (app.offline) app.cache = offlineCache(app.cache)
   if (!page) page = workspace(app)
   page.update()
 }
@@ -120,6 +128,12 @@ async function sync() {
   const acl = JSON.stringify([state.self.projects, state.peers.map(p => [p.id, p.projects, p.endpoints])])
   cache.acl = acl
   if (old?.acl !== acl) cache.after = 0
+  else cache.observeSeq = old.observeSeq
+  let after = cache.after
+  if (page?.observing() && cache.observeSeq) {
+    after = cache.observeSeq - 1
+    delete cache.observeSeq
+  }
   if (last !== acl) {
     if (last && dialog.open) dialog.close()
     last = acl
@@ -133,14 +147,19 @@ async function sync() {
   let size
   do {
     if (cache.ack.length) await app.client.ack(cache.ack)
-    const batch = await app.client.inbox(cache.after)
+    const batch = await app.client.inbox(after)
     if (version !== epoch) return
     size = batch.length
     cache.events = merge(state, cache.events, batch)
     cache.ack = batch.filter(event => event.to === state.self.id && !event.delivered).map(event => event.id)
-    if (size) cache.after = batch.at(-1).seq
+    if (size) {
+      after = batch.at(-1).seq
+      cache.after = Math.max(cache.after, after)
+    }
     cache.synced = Date.now()
-    await persist({cache})
+    // Polling updates live presence in memory without rewriting an unchanged inbox.
+    if (size || old?.ack?.length || !old?.synced || old.events.length !== cache.events.length ||
+        old.state.passkey !== state.passkey) await persist({cache})
     if (version !== epoch) return
     app.cache = cache
   } while (size === 100 && version === epoch)
@@ -211,6 +230,7 @@ async function start(result) {
   if (await load('protected') || app.cache?.state.passkey) return access(423)
   await refresh()
 }
+window.addEventListener('offline', () => { if (page) show(true) })
 window.addEventListener('online', refresh)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh() })
 if ('serviceWorker' in navigator) {

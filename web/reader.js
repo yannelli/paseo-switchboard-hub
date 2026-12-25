@@ -5,6 +5,7 @@ export function address({alias, peer}) {
   return alias === 'owner' ? peer.name : `${alias}@${peer.name}`
 }
 export function symbol({root, latest, section, peer}) {
+  if (root.kind === 'observe') return {name:'Bot', label:'Read only'}
   if (latest.kind === 'error') return {name:'Warning', label:'Error'}
   if (latest.kind === 'result') return {name:'Done', label:'Result'}
   if (latest.kind === 'action') return {name:'Clock', label:'Pending'}
@@ -20,7 +21,7 @@ export function symbol({root, latest, section, peer}) {
   return {name:'Threads', label:'Message'}
 }
 export function canReply(app, group) {
-  return !app.offline && group && !group.snapshot && writable(app.cache.state,group.root.project) &&
+  return !app.offline && group && group.root.kind !== 'observe' && !group.snapshot && writable(app.cache.state,group.root.project) &&
     group.latest.from !== app.cache.state.self.id && !['error','result'].includes(group.latest.kind)
 }
 export function compose(app, initial, reply) {
@@ -122,8 +123,23 @@ function snapshotDetails(group) {
   if (group.latest.kind === 'error') details.append(el('p','warning',group.latest.body.text || group.latest.body.title))
   return details
 }
+function agentReader(group) {
+  const {root, messages, destination} = group
+  const content = el('article','stack',el('div','title',el('h2','',root.body.title),
+    el('div','metadata',el('span','line Bot',icon('Bot'),'Read only'),el('span','','Agent threads'))))
+  for (const message of messages) {
+    const [author, recipient] = message.from === group.peer.id ? [group, destination] : [destination, group]
+    content.append(el('section','message',
+      el('div','bar',el('strong','',address(author)),el('time','muted',stamp(message.created))),
+      el('p','muted',`To ${address(recipient)} · ${message.body.status}`),
+      message.body.title !== root.body.title && el('h3','',message.body.title),
+      el('p','body',message.body.text)))
+  }
+  return content
+}
 export function reader(app, group, update) {
   const {root, peer, snapshot, messages} = group
+  if (root.kind === 'observe') return agentReader(group)
   const {name,label} = symbol(group)
   const content = el('article', 'stack', el('div','title',el('h2', '', root.body.title),
     el('div','metadata',el('span',`line ${name}`,icon(name),label),

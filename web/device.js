@@ -131,7 +131,7 @@ export function connect(credentials) {
         } catch (error) {
           console.error('Message authentication failed', p.seq, error.name);
           // Never deliver a corrupt packet as a command or let it stall subsequent pages.
-          return {...event, kind:'error', target:'owner', body:{title:'Unreadable message',text:'Could not verify this message.'}};
+          return {...event, kind:['observe','remote','remote-result'].includes(p.kind) ? 'invalid' : 'error', target:'owner', body:{title:'Unreadable message',text:'Could not verify this message.'}};
         }
       }));
     },

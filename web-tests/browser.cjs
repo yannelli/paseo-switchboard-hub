@@ -1,5 +1,6 @@
 // NODE_PATH=$(npm root -g) node web-tests/browser.cjs [screenshot-directory]
 const {chromium} = require('playwright')
+const agentThreads = require('./agents.cjs')
 const {createServer} = require('node:http')
 const {readFile} = require('node:fs/promises')
 const {join, extname} = require('node:path')
@@ -174,6 +175,7 @@ async function test(browser) {
   await see('Pair this device')
   await page.reload()
   await see('Pair this device')
+  await agentThreads({page,click,see,shot,noReply,trigger})
   assert.deepEqual(errors,[])
 }
 server.listen(0,'127.0.0.1',async()=>{

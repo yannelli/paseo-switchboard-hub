@@ -24,7 +24,7 @@ add('decision','Approve the new type scale','The smaller labels fit on a phone n
   {thread:'review'},{...item,revision:3,owner:'Morgan',history:['Opened a design review'],url:'javascript:alert(1)'})
 add('decision','Stale review','',{thread:'review'},{...item,revision:2})
 let watch = () => {}
-const mock = window.mock = {events,state,add,ack:[],sent:[],refresh:()=>watch(),status:0}
+const mock = window.mock = {events,state,add,ack:[],sent:[],requests:[],refresh:()=>watch(),status:0}
 export async function pair(url,code,name,kind) {
   if (code !== '12345678') throw new Error('Bad code')
   mock.status = 409
@@ -38,7 +38,7 @@ export function connect() {
       if (mock.status) throw Object.assign(new Error('sync'),{status:mock.status})
       return structuredClone(state)
     },
-    async inbox(after) {return events.filter(e=>e.seq>after).slice(0,100)},
+    async inbox(after) {mock.requests.push(after);return events.filter(e=>e.seq>after).slice(0,100)},
     async ack(ids) {mock.ack.push(...ids)},
     async send(message) {
       mock.sent.push(message)

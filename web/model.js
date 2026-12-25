@@ -6,6 +6,16 @@ const isSnapshot = event => ['decision', 'dispatch'].includes(event.kind)
 const peerId = (state, event) => event.from === state.self.id ? event.to : event.from
 const route = (state, event) => JSON.stringify([peerId(state, event), event.project, event.thread])
 
+function visibleObservation(self, peers, peer, event) {
+  const {from, to, source, target, project, body} = event
+  const destination = peers.get(body.ref)
+  return self.kind === 'browser' && to === self.id && target === 'owner' && peer.kind === 'host' &&
+    source !== 'owner' && destination?.kind === 'host' && destination.id !== from && body.owner !== 'owner' &&
+    Object.hasOwn(destination.projects, project) && destination.endpoints.some(endpoint =>
+      endpoint.project === project && endpoint.address === body.owner) && body.itemId &&
+    ['message','ask','delegate','reply','result','error'].includes(body.status)
+}
+
 export function merge(state, history, batch) {
   const peers = new Map(state.peers.map(peer => [peer.id, peer]))
   const events = new Map()
@@ -18,6 +28,7 @@ export function merge(state, history, batch) {
     if ((outbound ? state.self : peer).projects[event.project] !== 'full') continue
     if (alias !== 'owner' && !peer.endpoints.some(endpoint =>
       endpoint.project === event.project && endpoint.address === alias)) continue
+    if (event.kind === 'invalid' || (event.kind === 'observe' && !visibleObservation(state.self, peers, peer, event))) continue
     if (isMarker(event) && peer.kind !== 'browser') continue
     if (isSnapshot(event) && (peer.kind !== 'host' || event.from !== peer.id || event.source !== 'owner' ||
         event.target !== 'owner' || !event.body.itemId || !Number.isSafeInteger(event.body.revision))) continue
@@ -45,7 +56,7 @@ export function threads({state, events}, marks) {
   const dispatch = new Map([...snapshots.values()].map(event => [route(state, event), event]))
   const snapshotRoutes = new Set(events.filter(isSnapshot).map(event => route(state, event)))
   for (const event of events) {
-    if (isMarker(event)) continue
+    if (isMarker(event) || event.kind === 'observe') continue
     const key = route(state, event)
     const snapshot = dispatch.get(key)
     if (snapshot?.body.status === 'done' || (isSnapshot(event) && snapshot !== event)) continue
@@ -72,6 +83,23 @@ export function threads({state, events}, marks) {
     result.push({...group, latest, root, handled, unread, section})
   }
   return result.sort((a, b) => b.latest.seq - a.latest.seq)
+}
+
+export function agentThreads({state, events}) {
+  const peers = new Map(state.peers.map(peer => [peer.id, peer]))
+  const groups = new Map()
+  for (const event of events) {
+    if (event.kind !== 'observe') continue
+    const {from, source, project, thread, body} = event
+    const pair = [[from, source], [body.ref, body.owner]].sort(([a], [b]) => a < b ? -1 : 1)
+    const key = JSON.stringify(['observe', project, thread, pair])
+    const group = groups.get(key) || {key, section:'Agent threads', root:event, messages:[],
+      peer:peers.get(from), alias:source, destination:{peer:peers.get(body.ref), alias:body.owner}}
+    group.messages.push(event)
+    group.latest = event
+    groups.set(key, group)
+  }
+  return [...groups.values()].sort((a, b) => b.latest.seq - a.latest.seq)
 }
 
 export function destinations(state) {

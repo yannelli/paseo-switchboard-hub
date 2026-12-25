@@ -4,7 +4,7 @@
 .masthead, .projects, nav, .tabs { display:flex; align-items:center; flex:none }
 .masthead { gap:12px; height:64px; padding:0 var(--gutter) }
 .brand { flex:auto; min-width:max-content }
-.search-toggle, .compact-compose, .return, .outside .search { display:none }
+.search-toggle, .compact-compose, .return, .outside .search, .observing :is(.compose,.compact-compose) { display:none }
 .search { display:flex; position:relative; align-items:center; width:224px; color:var(--muted) }
 .search:focus-within { width:min(560px,44vw) }
 .search input { min-height:36px; padding:4px 36px; background:var(--paper); border-color:var(--outline); color:var(--ink) }
@@ -29,8 +29,11 @@
 .pane { flex:1 }
 /* At 1024px: 400px queue + 608px reader + 16px edge. */
 .split { display:grid; height:100%; grid-template-columns:var(--queue) 1fr; padding:16px 16px 16px 0 }
-nav { gap:24px; margin-inline:var(--gutter); height:56px; border-bottom:1px solid var(--divider) }
-nav button { font-size:15px }
+nav { gap:12px; justify-content:space-between; margin-inline:var(--gutter); height:56px; border-bottom:1px solid var(--divider) }
+nav button { font-size:14px; gap:6px }
+@media (1024px <= width < 1280px) {
+  .split nav svg { display:none }
+}
 nav .count { font-size:13px; font-weight:600; min-width:20px; padding:0 4px; background:var(--field); border-radius:6px }
 .summary, .totals { display:flex; align-items:center; justify-content:space-between; margin-inline:var(--gutter); color:var(--muted); font-size:13px }
 .summary .quiet { padding-inline:0 }
@@ -81,6 +84,8 @@ article footer.line, article footer .line { gap:12px }
 .question .body { font-size:17px; line-height:26px; margin-top:12px }
 .message + .message { padding-top:24px; border-top:1px solid var(--divider) }
 .message .bar { flex-wrap:wrap; margin-bottom:12px }
+.observing .message .bar { margin-bottom:4px }
+.observing .message p.muted { margin-bottom:12px }
 @media (hover:hover) {
   .row:not([aria-current=true]):hover { background:var(--field) }
   .tabs button:hover, nav button:not(.primary):hover, .handled:hover, summary:hover { color:var(--ink) }
@@ -113,7 +118,7 @@ article footer.line, article footer .line { gap:12px }
   .masthead.searching:not(.outside) .search { display:flex; flex:1; margin-right:12px }
   .masthead .search kbd { display:none }
   .tabs { gap:16px }
-  nav { order:2; height:68px; margin:0; padding-inline:var(--gutter); border:none; border-top:1px solid var(--divider); gap:8px; justify-content:space-between }
+  nav { order:2; height:68px; margin:0; padding-inline:var(--gutter); border:none; border-top:1px solid var(--divider); gap:0 }
   nav button:not(.primary) { min-width:48px; flex-direction:column; gap:4px; font-size:13px }
   nav button[aria-current=true] svg { color:var(--accent); stroke-width:2.4 }
   nav svg { width:20px; height:20px }
@@ -122,4 +127,8 @@ article footer.line, article footer .line { gap:12px }
   .detail > header .line { gap:4px }
   .detail > header .muted { gap:0 }
   .title .metadata { font-size:13px }
+}
+@media (width < 360px) {
+  nav { padding-inline:8px }
+  nav button:not(.primary) { min-width:44px; font-size:12px }
 }

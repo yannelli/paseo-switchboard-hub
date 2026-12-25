@@ -45,6 +45,11 @@ func (p packet) allowed(src, dst *device) bool {
 		return false
 	}
 	switch p.Kind {
+	case "observe":
+		return src.Kind == "host" && dst.Kind == "browser" && p.Source != "owner" && p.Target == "owner"
+	case "remote", "remote-result":
+		return src.Kind == "host" && dst.Kind == "host" && dst.Projects[p.Project] == "full" &&
+			(p.Kind == "remote" && p.Target != "owner" && p.ID == p.Thread || p.Kind == "remote-result" && p.Source != "owner" && p.ID != p.Thread)
 	case "dispatch", "decision":
 		return src.Kind == "host" && dst.Kind == "browser" && p.Source == "owner" && p.Target == "owner"
 	case "action":
