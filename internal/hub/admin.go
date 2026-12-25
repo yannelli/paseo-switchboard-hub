@@ -31,6 +31,10 @@ func (h *Hub) snapshot(tx *sql.Tx, s *console.Dashboard) error {
 		return e
 	}
 	s.Projects = names
+	s.Allowlists, e = allowlists(tx)
+	if e != nil {
+		return e
+	}
 	s.Master, e = hasMaster(tx)
 	if e != nil {
 		return e
@@ -43,7 +47,7 @@ func (h *Hub) snapshot(tx *sql.Tx, s *console.Dashboard) error {
 		if d.Status == "pending" && now()-d.Created > 600000 {
 			continue
 		}
-		s.Devices = append(s.Devices, console.Device{ID: d.ID, Name: d.Name, Kind: d.Kind, Status: d.Status, Fingerprint: digest(d.Key), Notes: d.Notes, Description: d.Description, Platform: d.Platform, Projects: d.access(names), Admin: d.Admin, Blocked: d.Blocked, Online: d.Online, Push: d.Subscription != nil, Passkey: d.Master || d.Credential != nil, LastSeen: d.Seen})
+		s.Devices = append(s.Devices, console.Device{ID: d.ID, Name: d.Name, Kind: d.Kind, Status: d.Status, Fingerprint: digest(d.Key), Notes: d.Notes, Description: d.Description, Platform: d.Platform, Projects: d.access(names), Overrides: d.Overrides, Admin: d.Admin, Blocked: d.Blocked, Online: d.Online, Push: d.Subscription != nil, Passkey: d.Master || d.Credential != nil, LastSeen: d.Seen})
 	}
 	if e = tx.QueryRow("SELECT count(*) FILTER(WHERE delivered=0),count(*) FILTER(WHERE delivered=1),count(*) FILTER(WHERE delivered=0 AND expires<?) FROM events WHERE expires>?", now()+3600000, now()).Scan(&s.Pending, &s.Delivered, &s.Expiring); e != nil {
 		return e
@@ -90,6 +94,11 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 				return err
 			}
 			return audit(tx, actor+"Push test "+c.ID)
+		case "allowlist":
+			if err := setAllowlist(tx, c.Project, c.Value); err != nil {
+				return err
+			}
+			return audit(tx, actor+"Allowlist "+c.Project+" "+c.Value)
 		case "strict":
 			if err := setStrict(tx, c.Value); err != nil {
 				return err

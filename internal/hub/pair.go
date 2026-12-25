@@ -111,7 +111,7 @@ func visible(d, self *device) Peer {
 		}
 		p.Projects[id] = perm
 		if d.Kind == "browser" {
-			p.Endpoints = append(p.Endpoints, Endpoint{id, "owner", "Owner", []string{"message", "ask", "reply"}})
+			p.Endpoints = append(p.Endpoints, Endpoint{Project: id, Address: "owner", Title: "Owner", Capabilities: []string{"message", "ask", "reply"}})
 		}
 	}
 	if d.Kind == "host" {
@@ -124,7 +124,7 @@ func visible(d, self *device) Peer {
 	return p
 }
 
-func (h *Hub) state(tx *sql.Tx, self *device) (any, error) {
+func (h *Hub) state(tx *sql.Tx, self *device, candidates []string) (any, error) {
 	devices, err := list(tx)
 	if err != nil {
 		return nil, err
@@ -146,9 +146,15 @@ func (h *Hub) state(tx *sql.Tx, self *device) (any, error) {
 		}
 	}
 	var excluded []string
-	if self.allowAll {
-		for name, mode := range self.Overrides {
-			if mode == "off" {
+	if self.allowAll && self.Kind == "host" {
+		// Only echo names this host supplied. Do not enumerate hidden projects.
+		for _, e := range self.Endpoints {
+			candidates = append(candidates, e.Project)
+		}
+		seen := map[string]bool{}
+		for _, name := range candidates {
+			if !seen[name] && self.grant(name) == "" {
+				seen[name] = true
 				excluded = append(excluded, name)
 			}
 		}
@@ -160,7 +166,7 @@ func (h *Hub) state(tx *sql.Tx, self *device) (any, error) {
 			return nil, err
 		}
 	}
-	return map[string]any{"masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
+	return map[string]any{"endpointStatus": true, "endpointReadOnly": true, "masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
 }
 func publish(d *device, p Profile) error {
 	if d.Kind != "host" {
@@ -181,6 +187,9 @@ func publish(d *device, p Profile) error {
 			return denied
 		}
 		if found[k] || !slug.MatchString(e.Address) || len(e.Title) > 180 || len(e.Capabilities) > 32 {
+			return invalid
+		}
+		if e.Status != "" && (!d.allowAll || e.Address == "owner" || e.Status != "running" && e.Status != "idle") {
 			return invalid
 		}
 		for _, cap := range e.Capabilities {

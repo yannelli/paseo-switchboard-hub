@@ -76,7 +76,7 @@ export function connect(credentials, initialSession = '') {
   const {id, url, token} = credentials;
   let session = initialSession;
   const api = (path, data) => call(url, path, data, token, session);
-  const state = () => api('state');
+  const state = projects => api('state', projects ? { projects } : {});
   const key = crypto.subtle.importKey('jwk', credentials.privateKey, curve, false, ['deriveBits']);
   const refresh = new Set();
   async function passkey(enroll) {

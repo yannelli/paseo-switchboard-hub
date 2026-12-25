@@ -3,6 +3,7 @@ package hub
 import (
 	"database/sql"
 	"errors"
+	"slices"
 )
 
 // The policy row doubles as the migration marker. Opening a second console or
@@ -96,9 +97,12 @@ func (d *device) grant(name string) string {
 	switch d.Overrides[name] {
 	case "off":
 		return ""
-	case "read":
-		return "read"
+	case "read", "full":
+		return d.Overrides[name]
 	default:
+		if d.allowlists[name] {
+			return ""
+		}
 		return "full"
 	}
 }
@@ -119,6 +123,11 @@ func (d *device) access(names []string) map[string]string {
 func setStrict(tx *sql.Tx, value string) error {
 	if value != "on" && value != "off" {
 		return invalid
+	}
+	// The other mode may have different aliases, titles and restrictions. Wait for a fresh profile.
+	if _, err := tx.Exec(`UPDATE devices SET data=json_set(data,'$.endpoints',json('[]'))
+		WHERE json_array_length(data,'$.endpoints')>0 AND (SELECT strict FROM policy)<>?`, value == "on"); err != nil {
+		return err
 	}
 	if _, err := tx.Exec("UPDATE policy SET strict=?", value == "on"); err != nil {
 		return err
@@ -147,6 +156,10 @@ func setStrict(tx *sql.Tx, value string) error {
 	return nil
 }
 
+func (d *device) withdraw(project string) {
+	d.Endpoints = slices.DeleteFunc(d.Endpoints, func(e Endpoint) bool { return e.Project == project })
+}
+
 func setGrant(tx *sql.Tx, d *device, project, value string) error {
 	if d.Status != "active" && d.Status != "paused" {
 		return errors.New("approve the device first")
@@ -154,21 +167,34 @@ func setGrant(tx *sql.Tx, d *device, project, value string) error {
 	if err := remember(tx, project); err != nil {
 		return err
 	}
-	if value != "read" && value != "off" && value != "full" {
+	if value != "read" && value != "off" && value != "full" && value != "inherit" {
 		return errors.New("choose full, read or off")
 	}
 	if d.allowAll {
 		if d.Overrides == nil {
 			d.Overrides = map[string]string{}
 		}
-		d.Overrides[project] = value
-	} else if value == "off" {
+		if value == "inherit" {
+			delete(d.Overrides, project)
+		} else {
+			d.Overrides[project] = value
+		}
+	} else if value == "off" || value == "inherit" {
 		delete(d.Projects, project)
 	} else {
 		d.Projects[project] = value
 	}
+	if value == "inherit" {
+		value = d.grant(project)
+		if value == "" {
+			value = "off"
+		}
+	}
 	if value == "full" {
 		return nil
+	}
+	if value == "off" {
+		d.withdraw(project)
 	}
 	_, err := tx.Exec("DELETE FROM events WHERE project=? AND (sender=? OR (recipient=? AND ?='off'))", project, d.ID, d.ID, value)
 	return err
