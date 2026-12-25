@@ -48,7 +48,7 @@ for os in linux darwin windows; do
     fi
   done
 done
-cp "$kit/COMMITS.txt" README.md "$out/"
+cp "$kit/COMMITS.txt" README.md scripts/upgrade-compose.py "$out/"
 (cd "$kit" && zip -q -X -r "$out/switchboard-docker.zip" Dockerfile .dockerignore compose.yaml docker dist/linux-* README.md)
 (cd "$tmp" && zip -q -X -r "$out/switchboard-setup.zip" switchboard)
-(cd "$out" && sha256sum *.zip *.tar.gz README.md COMMITS.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+(cd "$out" && sha256sum *.zip *.tar.gz README.md COMMITS.txt upgrade-compose.py > SHA256SUMS && sha256sum -c SHA256SUMS)
