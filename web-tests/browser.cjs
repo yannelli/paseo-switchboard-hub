@@ -1,6 +1,7 @@
 // NODE_PATH=$(npm root -g) node web-tests/browser.cjs [screenshot-directory]
 const {chromium} = require('playwright')
 const agentThreads = require('./agents.cjs')
+const navigation = require('./navigation.cjs')
 const {createServer} = require('node:http')
 const {readFile} = require('node:fs/promises')
 const {join, extname} = require('node:path')
@@ -94,8 +95,8 @@ async function test(browser) {
   await page.locator('.row').filter({hasText:'Updated draft'}).click()
   await see('Waiting for reply')
   await noReply()
-  await click('Network')
-  await shot('network')
+  await click('Hosts')
+  await shot('hosts')
   await page.getByLabel(/Personal notes/).first().fill('Local only')
   await click('Save notes')
   await see('Saved on this device.')
@@ -154,7 +155,7 @@ async function test(browser) {
   await see('7 items')
   await page.context().setOffline(false)
   await page.reload()
-  await click('Network')
+  await click('Hosts')
   assert.equal(await page.locator('textarea').first().inputValue(),'Local only')
   await click('Settings')
   await click('Add passkey')
@@ -176,6 +177,7 @@ async function test(browser) {
   await page.reload()
   await see('Pair this device')
   await agentThreads({page,click,see,shot,noReply,trigger})
+  await navigation({page,click,see,shot})
   assert.deepEqual(errors,[])
 }
 server.listen(0,'127.0.0.1',async()=>{

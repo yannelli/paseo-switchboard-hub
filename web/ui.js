@@ -8,6 +8,28 @@ export const el = (tag, className, ...children) => {
   return node
 }
 
+// Keep existing controls mounted so live roster changes don't reset drafts or focus.
+export function keyedRows(parent, key, create) {
+  const rows = new Map()
+  return items => {
+    const removed = new Set(rows.keys())
+    for (const item of items) {
+      const id = key(item)
+      if (!rows.has(id)) {
+        const row = create(item)
+        rows.set(id,row)
+        parent.append(row)
+      }
+      rows.get(id).update?.(item)
+      removed.delete(id)
+    }
+    for (const id of removed) {
+      rows.get(id).remove()
+      rows.delete(id)
+    }
+  }
+}
+
 const paths = {
   Inbox: 'M2 12l4-8h12l4 8v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM2 12h6l2 3h4l2-3h6',
   All: 'M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5',
@@ -18,8 +40,8 @@ const paths = {
   Warning: 'M10 4a2.3 2.3 0 0 1 4 0l8 14a2 2 0 0 1-2 3H4a2 2 0 0 1-2-3zM12 9v4m0 4v.1',
   Reply: 'M9 5 2 12l7 7m-7-7h12q7 0 7 7',
   Send: 'M22 2 9 15M22 2 15 22l-6-7-7-6z',
-  Network: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4m-6 4v-4h12v4',
-  Settings: 'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z',
+  Hosts: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4m-6 4v-4h12v4',
+  Settings: 'M10 2h4l.7 2.7 2.1 1.2 2.7-.7 2 3.5-2 2V13l2 2-2 3.5-2.7-.7-2.1 1.2-.7 3h-4l-.7-3-2.1-1.2-2.7.7-2-3.5 2-2v-2.3l-2-2 2-3.5 2.7.7 2.1-1.2zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
   Compose: 'M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M10 11l9-9 3 3-9 9-4 1z',
   Refresh: 'M20 10a8 8 0 1 0-1 7M20 4v6h-6',
   Search: 'M16 16l5 5M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0',

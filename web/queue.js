@@ -2,6 +2,8 @@ import {age, button, el, icon, stamp} from './ui.js'
 import {stale} from './model.js'
 import {address, symbol} from './reader.js'
 
+export const queueLabel = name => name === 'Threads' ? 'Messages' : name
+
 export function participants(group) {
   return group.destination ? `${address(group)} ↔ ${address(group.destination)}` : address(group)
 }
@@ -19,7 +21,7 @@ function queueRow(group, open) {
   const title = el('span','line', el('span','subject',subject),el('time','',age(latest.created)))
   node.append(el('span', `symbol ${name}`,icon(name)),el('span','row-content',title,
     preview && preview !== subject && el('span','preview',preview),metadata))
-  node.title = [unread && 'Unread', section, stamp(latest.created)].filter(Boolean).join(' · ')
+  node.title = [unread && 'Unread', queueLabel(section), stamp(latest.created)].filter(Boolean).join(' · ')
   return node
 }
 
@@ -33,9 +35,13 @@ export function queueList(rows, summary, open, filterDialog, showHandled) {
       if (time.textContent !== value) time.textContent = value
     }
   }
+  function focus(id) {
+    previous.get(id)?.node.focus({preventScroll:true})
+  }
   function render(queues, current, filter, handled, empty) {
-    const focus = rows.contains(document.activeElement)
+    const focused = rows.contains(document.activeElement) && document.activeElement
     const position = rows.scrollTop
+    let focusId
     const items = new Map()
     const total = queues.reduce((count, queue) => count + queue.length, 0)
     const label = `${total} ${total === 1 ? 'item' : 'items'}`
@@ -47,6 +53,7 @@ export function queueList(rows, summary, open, filterDialog, showHandled) {
     }
     function item(id, key, create) {
       const old = previous.get(id)
+      if (old?.node === focused) focusId = id
       const entry = old?.key === key ? old : {key, node:create()}
       items.set(id, entry)
       return entry
@@ -55,7 +62,7 @@ export function queueList(rows, summary, open, filterDialog, showHandled) {
       if (!queue.length) continue
       const section = queue[0].section
       const tag = items.size ? 'h2' : 'h1'
-      item(section, tag + queue.length, () => el(tag,'section-title',section,el('span','muted',queue.length)))
+      item(section, tag + queue.length, () => el(tag,'section-title',queueLabel(section),el('span','muted',queue.length)))
       for (const group of queue) {
         const key = JSON.stringify([group.root.id,group.latest.id,group.unread,participants(group),stale(group.peer)])
         const entry = item(group.key, key, () => queueRow(group, () => open(entry.group)))
@@ -77,7 +84,7 @@ export function queueList(rows, summary, open, filterDialog, showHandled) {
     previous = items
     tick()
     rows.scrollTop = position
-    if (focus && !rows.contains(document.activeElement)) rows.querySelector('[aria-current=true]')?.focus({preventScroll:true})
+    if (focused && !rows.contains(document.activeElement)) focus(focusId ?? current?.key)
   }
-  return {render, tick}
+  return {render, tick, focus}
 }

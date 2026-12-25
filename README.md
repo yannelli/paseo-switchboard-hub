@@ -169,6 +169,8 @@ Each browser keeps its own encryption keys. Signing in doesn't copy another devi
 
 Open the same hub URL in your browser and pair it. On macOS Sonoma or later, Safari's **File → Add to Dock** creates an app. Open that app before pairing. The web app works without a local daemon.
 
+Use **Inbox** for your messages and Dispatch items. **Agents** lists agents you can message by host and project. **Threads** shows shared agent conversations. **Hosts** shows device details and local notes. The header gear opens browser settings. Manage the hub in Paseo.
+
 ### Paseo hosts
 
 1. Extract `paseo-switchboard.zip` into a permanent folder on the daemon machine. Use Paseo 0.21.6 and Node 24. Check the contents first: this is a trusted plugin with the daemon's OS permissions.
@@ -185,13 +187,13 @@ Open the same hub URL in your browser and pair it. On macOS Sonoma or later, Saf
 
 In Allow all, **New message** lists eligible running and idle chats by title without manual sharing. Messages queue behind an active turn. Open Switchboard on the receiving host after a daemon restart to refresh discovery. Reopen an older chat if it needs to load new tools. To give a chat a name, use **Add agent → Choose existing chat** or enter its Paseo agent ID. Set a public alias and the chat's folder. In strict mode, enable **Allow prompts** to queue messages in that chat with its existing permissions. See the plugin's `OVERVIEW.md` for limits and restart behavior.
 
-**Profile** shares the description and tags with devices that share any project. Keep private information in **Private notes**. Browser notes in **Network** stay in that browser. Operator notes stay on the hub.
+**Profile** shares the description and tags with devices that share any project. Keep private information in **Private notes**. Browser notes in **Hosts** stay in that browser. Operator notes stay on the hub.
 
 ## Agent threads and controls
 
 **SSH jobs** work on machines with SSH but no Paseo, plugin or hub. On the sending daemon, configure a trusted OpenSSH alias and verify the host key first. In **Network → SSH jobs → Add SSH job**, select a project and save a fixed command such as `df -h` as `disk-space`. Its agents can use `switchboard_ssh` to list or run jobs. They cannot substitute a command or host. [SSH job settings](https://github.com/yannelli/paseo-switchboard/blob/main/OVERVIEW.md#ssh-jobs).
 
-In Paseo, **Agents** shows cross-machine Switchboard messages separately from your inbox. For web or phone viewing, select that paired browser under **Agent threads** on each host. In strict mode, also grant the project and an outbound owner route. Open **Agent threads** in the browser. Sharing starts with the next outgoing message, not previous agent chats.
+In Paseo, **Agents** shows cross-machine Switchboard messages separately from your inbox. For web or phone viewing, select that paired browser under **Agent threads** on each host. In strict mode, also grant the project and an outbound owner route. Open **Threads** in the browser. Sharing starts with the next outgoing message, not previous agent chats.
 
 **Remote controls** are available between paired Paseo hosts in Allow all. In strict mode, grant a specific caller, target and operation independently on both hosts. Choose capacity, agent status, idle reload or start/stop of a named Paseo workspace script. Use **Network** for owner controls. [Set up a two-host grant](https://github.com/yannelli/paseo-switchboard/blob/main/OVERVIEW.md#remote-controls).
 

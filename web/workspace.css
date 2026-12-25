@@ -4,9 +4,13 @@
 .masthead, .projects, nav, .tabs { display:flex; align-items:center; flex:none }
 .masthead { gap:12px; height:64px; padding:0 var(--gutter) }
 .brand { flex:auto; min-width:max-content }
-.search-toggle, .compact-compose, .return, .outside .search, .observing :is(.compose,.compact-compose) { display:none }
+@media (width >= 1024px) {
+  .masthead .brand { flex:none; margin-right:20px }
+}
+.workspace [hidden], .search-toggle, .return, .workspace:has(> .sheet) > :is(.masthead,.projects,.pane) { display:none }
+.workspace > .sheet > .quiet { padding-inline:0; margin-bottom:12px }
 .search { display:flex; position:relative; align-items:center; width:224px; color:var(--muted) }
-.search:focus-within { width:min(560px,44vw) }
+.search:focus-within { width:min(400px,30vw) }
 .search input { min-height:36px; padding:4px 36px; background:var(--paper); border-color:var(--outline); color:var(--ink) }
 .search > svg { position:absolute; left:12px; width:16px; pointer-events:none }
 .search kbd { position:absolute; right:12px; padding:0 4px; font:inherit; border:1px solid var(--outline); border-radius:4px; pointer-events:none }
@@ -19,7 +23,7 @@
 .projects .tool { margin-right:-8px }
 .projects .active { color:var(--ink); background:var(--field) }
 .tabs { flex:1; overflow-x:auto; scrollbar-width:none; gap:32px; height:48px }
-.tabs button, nav button:not(.primary) { background:none; border:none; flex:none; color:var(--muted); padding:0; min-height:44px; outline-offset:-2px }
+.tabs button, nav button { background:none; border:none; flex:none; color:var(--muted); padding:0; min-height:44px; outline-offset:-2px }
 .tabs button { position:relative; min-width:44px; max-width:min(200px,80%); height:100%; justify-content:flex-start }
 .tabs button[aria-pressed=true], nav button[aria-current=true] { color:var(--ink); font-weight:600 }
 .tabs button[aria-pressed=true]::after { content:''; position:absolute; inset:auto 0 0; height:3px; background:var(--accent); border-radius:4px }
@@ -27,12 +31,19 @@
 .tabs svg { width:16px; height:16px }
 .tabs strong:empty, .count:empty, .summary:empty { display:none }
 .pane { flex:1 }
+.directory { max-width:864px }
+.agent-filters { display:grid; grid-template-columns:2fr 1fr; gap:12px; margin:20px 0 8px }
+.directory ul { list-style:none; padding:0; margin:0 }
+.agent { display:grid; grid-template-columns:2fr 1fr auto; gap:16px; align-items:center; padding:16px 0 }
+.agent + .agent { border-top:1px solid var(--divider) }
+.agent h2 { font-size:16px; line-height:24px; letter-spacing:-.25px }
+.agent .metadata { flex-wrap:wrap; gap:0 8px }
 /* At 1024px: 400px queue + 608px reader + 16px edge. */
 .split { display:grid; height:100%; grid-template-columns:var(--queue) 1fr; padding:16px 16px 16px 0 }
-nav { gap:12px; justify-content:space-between; margin-inline:var(--gutter); height:56px; border-bottom:1px solid var(--divider) }
+nav { gap:clamp(16px,2vw,32px); margin-right:auto }
 nav button { font-size:14px; gap:6px }
 @media (1024px <= width < 1280px) {
-  .split nav svg { display:none }
+  nav svg { display:none }
 }
 nav .count { font-size:13px; font-weight:600; min-width:20px; padding:0 4px; background:var(--field); border-radius:6px }
 .summary, .totals { display:flex; align-items:center; justify-content:space-between; margin-inline:var(--gutter); color:var(--muted); font-size:13px }
@@ -88,7 +99,7 @@ article footer.line, article footer .line { gap:12px }
 .observing .message p.muted { margin-bottom:12px }
 @media (hover:hover) {
   .row:not([aria-current=true]):hover { background:var(--field) }
-  .tabs button:hover, nav button:not(.primary):hover, .handled:hover, summary:hover { color:var(--ink) }
+  .tabs button:hover, nav button:hover, .handled:hover, summary:hover { color:var(--ink) }
 }
 @media (width >= 1280px) {
   .workspace { --reader:48px }
@@ -109,26 +120,41 @@ article footer.line, article footer .line { gap:12px }
   article footer .line { width:100% }
   article footer button { flex:1; padding-inline:8px }
 }
+@media (640px <= width < 1024px) {
+  .masthead { flex-wrap:wrap; height:auto; gap:0 8px; padding-top:8px }
+  nav { order:1; width:100%; gap:32px }
+  .search, .search:focus-within { width:clamp(140px, 100vw - 500px, 300px) }
+}
 @media (width < 640px) {
+  .workspace { position:relative }
+  .workspace:not(:has(.reading, > .sheet)) { padding-bottom:68px }
+  .workspace:has(.reading) :is(nav,.compose) { display:none }
   .masthead { height:60px; gap:0; padding-right:4px }
   .masthead .tool { color:var(--ink) }
   .masthead .tool svg { width:20px; height:20px }
-  .masthead .search, .masthead.searching:not(.outside) > :not(.search), .compose, nav .count { display:none }
+  .masthead .search, .masthead.searching > :is(.brand,.search-toggle,[aria-label=Refresh]), nav .count { display:none }
   .search-toggle { display:inline-flex }
-  .masthead.searching:not(.outside) .search { display:flex; flex:1; margin-right:12px }
+  .masthead.searching .search { display:flex; flex:1; margin-right:4px }
   .masthead .search kbd { display:none }
   .tabs { gap:16px }
-  nav { order:2; height:68px; margin:0; padding-inline:var(--gutter); border:none; border-top:1px solid var(--divider); gap:0 }
-  nav button:not(.primary) { min-width:48px; flex-direction:column; gap:4px; font-size:13px }
+  .agent-filters { grid-template-columns:3fr 2fr; gap:8px }
+  .agent { grid-template-columns:1fr auto; gap:4px 8px }
+  .agent button { grid-column:2; grid-row:1 / 3 }
+  .agent button svg { display:none }
+  nav { position:absolute; inset:auto 0 0; height:68px; padding-inline:8px; border-top:1px solid var(--divider); gap:0 }
+  .masthead:has(.compose:not([hidden])) nav { padding-right:72px }
+  nav button { min-width:44px; flex:1; flex-direction:column; gap:4px; font-size:13px }
   nav button[aria-current=true] svg { color:var(--accent); stroke-width:2.4 }
   nav svg { width:20px; height:20px }
-  .compact-compose { display:inline-flex; width:44px; border-radius:12px; padding:0; gap:0; font-size:0 }
+  .compose { position:absolute; bottom:12px; right:var(--gutter); width:44px; border-radius:12px; padding:0; gap:0; font-size:0; background:var(--primary); color:var(--on-primary) }
   .sheet { flex:1 }
   .detail > header .line { gap:4px }
   .detail > header .muted { gap:0 }
   .title .metadata { font-size:13px }
 }
 @media (width < 360px) {
-  nav { padding-inline:8px }
-  nav button:not(.primary) { min-width:44px; font-size:12px }
+  .brand { font-size:20px }
+  .masthead:has(.compose:not([hidden])) nav { padding-right:60px }
+  .compose { right:8px }
+  nav button { font-size:12px }
 }

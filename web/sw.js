@@ -1,7 +1,7 @@
-const cache = 'switchboard-shell-7'
+const cache = 'switchboard-shell-8'
 const assets = new Set([
   '/', '/base.css', '/workspace.css', '/app.js', '/model.js', '/store.js',
-  '/device.js', '/master.js', '/ui.js', '/workspace.js', '/queue.js', '/reader.js', '/settings.js',
+  '/device.js', '/master.js', '/ui.js', '/workspace.js', '/queue.js', '/navigation.js', '/agents.js', '/reader.js', '/settings.js',
   '/manifest.webmanifest', '/mark.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png',
 ])
 
@@ -20,7 +20,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request
   const url = new URL(request.url)
-  if (url.origin !== location.origin) return
+  if (url.origin !== location.origin || url.pathname.startsWith('/dispatch/')) return
   if (request.method !== 'GET' || !assets.has(url.pathname) || url.search || request.headers.has('authorization')) {
     event.respondWith(fetch(request, {cache: 'no-store'}))
     return
