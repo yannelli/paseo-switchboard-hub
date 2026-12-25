@@ -1,6 +1,6 @@
 # Switchboard
 
-Run one hub for the devices you want to connect. It serves the web inbox, queues encrypted messages and records which devices can use each project. It needs no Paseo installation. Install the Switchboard plugin on each Paseo daemon you want to connect. Dispatch is optional.
+Run one hub for the devices you want to connect. It serves the web inbox, queues encrypted messages and records which devices can use each project. It needs no Paseo installation. Install the Switchboard plugin on each Paseo daemon you want to connect. Dispatch is optional. One [Dispatch ZIP](https://github.com/yannelli/paseo-dispatch/releases/latest/download/paseo-dispatch.zip) supports both [the private phone app](#install-dispatch-on-a-phone) and [per-project inbox snapshots](#switchboard-inbox-sharing). Neither is enabled by installing it.
 
 ## Guided setup
 
@@ -42,6 +42,8 @@ For the plugin, confirm the hub URL, pick a unique host name and enter the eight
 
 ## Upgrade an existing installation
 
+For 0.5.0, back up the hub and plugin data. Upgrade the hub manually first and verify the version and `/health` (HTTP 204). Then upgrade Switchboard on each host and [Dispatch](#install-dispatch-on-a-phone) separately on the board host. The setup kit includes Switchboard, not Dispatch. Close all open tabs and installed app windows for each web app, then reopen it online to activate its updated shell. Keep site data to retain device keys.
+
 Extract the **new** kit and run **Upgrade** from the table above. Run it first on the hub computer and then on each separate Paseo computer. Use the original account and the same `SWITCHBOARD_DATA` and `PASEO_HOME` if customized. On a computer with both components, run it once. You don't need to pair again.
 
 - **Native:** The wizard backs up before migration. It restarts a hub launched with `switchboard start`. Close an older foreground hub or stop an external service first. Restart that service afterward or use **Manage a server → Native → start**.
@@ -60,19 +62,19 @@ curl -fsSL https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main
 
 **Repair** reinstalls program files from the kit. It can replace a missing native executable and restore missing plugin files. If registration is gone, review the path and type `TRUST` to register it again. It won't enable a disabled plugin or recreate a lost database. Restore from a backup for data loss.
 
-After upgrading, open **Switchboard → Network → Manage hub** on the oldest active Paseo host. It becomes the admin. If there was no active host, choose **pair-admin** under **Manage a server** to connect one.
+After upgrading, open **Switchboard → Network → Manage hub** on an administrator host. On the first upgrade from 0.2.x the oldest active Paseo host becomes the admin. If there was no active host, choose **pair-admin** under **Manage a server** to connect one.
 
 **Upgrading from 0.2.x turns on Allow all once.** Previously limited devices get full project access. Current pairing requests connect automatically. Pairings, notes, messages, blocks, pauses and revocations stay in place. The hub saves your next access choice across restarts and updates. Strict mode restores the earlier explicit grants. Update both the hub and plugins for automatic routes and tools.
 
 ## Node updates
 
-Only a paired administrator host can schedule updates in **Network → Manage hub → Updates**. Old hosts can still exchange messages. They cannot take jobs or enroll remotely. Bootstrap the administrator plugin manually if Updates is missing. Back up and upgrade the hub before enabling plugin rollouts.
+Only a paired administrator host can schedule updates in **Network → Manage hub → Updates**. Old hosts can still exchange messages. They cannot take jobs or enroll remotely. If Updates is missing, use the verified setup kit locally for the hub and the first Switchboard plugin upgrade. Background jobs update only the Switchboard plugin on explicitly enrolled wizard hosts. They cannot update the hub, Dispatch or the worker itself. Restart the worker with **Setup → 11** after reboot.
 
 ### Check and upgrade the hub
 
 1. Choose **Check hub**. The trusted Paseo host authenticates to the paired hub, checks the official latest stable release over HTTPS and requests `/health`. No Docker access is needed by Paseo or the hub.
 2. For a stock WSL Compose installation with an HTTPS domain, finish or stop existing plugin jobs. Choose **WSL Compose upgrade** and enter the project name shown by `docker compose ls` on the Docker host. Review the displayed origin. Copy the entire command into WSL as the local owner with existing Docker access. Never give the hub the Docker socket or grant new privileges. The command downloads the pinned release's helper and setup ZIP into a private temporary directory and verifies both SHA-256 digests before running Python.
-3. Use only the default local Docker engine with an unmodified single-service Compose project. Keep the recovery directory printed by the helper, including the previous image, deployment details and database backup. If it stops, inspect the failure locally before proceeding. Do not remove the volume. If needed restore the previous image and compatible backup using the deployment's recovery procedure. Do not assume a failed deployment rolled back.
+3. Use only the default local Docker engine with an unmodified single-service Compose project. The original files named by the Compose configuration label must be readable in WSL. If they are missing, customized or accessible only from Windows, stop and verify the original deployment and matching release with its owner. Do not guess the path or bypass the checks. Keep the recovery directory printed by the helper, including the previous image, deployment details and database backup. If it stops, inspect the failure locally before proceeding. Do not remove the volume. If needed restore the previous image and compatible backup using the deployment's recovery procedure. Do not assume a failed deployment rolled back.
 4. Confirm the helper reports the expected version and both local and HTTPS health 204. Reopen Updates and choose **Check hub** again. Confirm the installed version and healthy status. Copying the command never counts as an upgrade.
 5. For other deployments or a missing helper, use **Verify setup kit** to get the exact setup ZIP and digest. Verify the archive before extracting or executing anything. Use the matching local upgrade procedure above. The updater itself and hub upgrades remain owner-run.
 
@@ -98,8 +100,8 @@ After interruption stop the updater, inspect `update-active` and the local updat
 
 ### Release checklist
 
-1. Integrate both repositories. Set the plugin `package.json`, lockfile and `server/version.ts` to the same stable version. Set the hub `Version`. Keep `web/device.js` identical to the plugin's `server/device.js`. Run the checks below and the plugin typecheck and tests.
-2. Build all targets with `scripts/build.sh` and run `scripts/package.sh NEW_OUTPUT PLUGIN_CHECKOUT`. Include the release agent's reviewed Compose helper. Publish `upgrade-compose.py` as its own asset alongside `switchboard-setup.zip` and the sums on **yannelli/paseo-switchboard-hub**. Verify that the public latest stable hub tag matches the binary version with a v prefix and both GitHub asset digests match local SHA-256. Publish the hub before the plugin. Publish that exact `paseo-switchboard.zip` on **yannelli/paseo-switchboard** as a public stable latest release tagged `vMAJOR.MINOR.PATCH` matching its package version. Keep the ZIP's top-level `paseo-switchboard/` directory. Never replace a published build in place.
+1. Use one stable version for both plugins’ `package.json` and lockfiles, Switchboard’s `server/version.ts` and the hub `Version`. Keep `web/device.js` identical to the plugin's `server/device.js`. Run the checks below and both plugin typechecks and test suites.
+2. Build all targets with `scripts/build.sh` and run `scripts/package.sh NEW_OUTPUT PLUGIN_CHECKOUT DISPATCH_CHECKOUT`. Publish `upgrade-compose.py` as its own asset alongside `switchboard-setup.zip` and the sums on **yannelli/paseo-switchboard-hub**. Verify that the public latest stable hub tag matches the binary version with a v prefix and both GitHub asset digests match local SHA-256. Publish the hub before the plugin. Publish that exact `paseo-switchboard.zip` on **yannelli/paseo-switchboard** as a public stable latest release tagged `vMAJOR.MINOR.PATCH` matching its package version. Publish `paseo-dispatch.zip` on **yannelli/paseo-dispatch** with the matching tag. Keep each plugin ZIP’s top-level directory named after its plugin ID. Never replace a published build in place.
 3. Verify `https://api.github.com/repos/yannelli/paseo-switchboard/releases/latest` reports the intended tag, non-draft, non-prerelease, one uploaded ZIP of that name and a `sha256:` digest matching the local ZIP. Do not begin rollout if any check fails.
 4. Upgrade the hub and bootstrap hosts manually as above. Enrollment is the local owner's action, not part of deployment. On an authorized test host check the reported version and latest release before scheduling any production rollout.
 
@@ -142,7 +144,16 @@ switchboard edge https://switchboard.example.com http://127.0.0.1:8787
 - **Cloudflare dashboard:** Create or select a tunnel. Add a published application for the hostname with **HTTP** service `127.0.0.1:8787`. Set **HTTP Host Header** to the public hostname. Require HTTPS, allow WebSockets and bypass caching for the hostname. Avoid an additional interactive login in front of the device API. Install cloudflared with token-file support. Save the token in a private file outside the kit (mode 600 on Unix). Run `switchboard tunnel /private/path/token` in a separate terminal or supervise the connector. Never enter the token as a command argument.
 - **Local tunnel:** Supply the UUID and absolute credentials JSON path for an existing tunnel. The wizard writes `cloudflared.yml` and prints the validation, DNS and launch commands. The credentials stay outside this file. Local validation does not test the public route.
 - **Caddy or nginx:** Choose one to generate a Caddyfile or nginx server block. Point DNS at your proxy. Caddy manages certificates automatically. For nginx, check the certificate paths and run `nginx -t` before reloading.
-- **Existing proxy:** Forward the entire hostname with the headers above, including Authorization and X-Unlock. Restrict any private network listener to the proxy host. The hub ignores forwarded-host overrides.
+- **Existing proxy:** Preserve Host, Origin, Authorization, X-Unlock, Cookie and Set-Cookie. Forward the entire hostname without caching. Restrict any private network listener to the proxy host. The hub ignores forwarded-host overrides.
+
+Forward these routes unchanged. Do not log credentials or request bodies.
+
+| Client | POST paths | WebSocket |
+| --- | --- | --- |
+| Switchboard hosts and inbox | `/api/pair`, `/api/state`, `/api/publish`, `/api/send`, `/api/inbox`, `/api/ack`, `/api/notifications`, `/api/manage` | `/api/watch` |
+| Host relay and updates | `/api/dispatch`, `/api/update-version`, `/api/update-poll` | None required for polling |
+| Passkeys | `/api/register`, `/api/enroll`, `/api/login`, `/api/unlock`, `/api/owner-unlock`, `/api/master-register`, `/api/master-enroll`, `/api/master-login`, `/api/master-finish` | None |
+| Dispatch phone | `/dispatch/api/pair`, `/dispatch/api/unlock`, `/dispatch/api/lock`, `/dispatch/api/approve`, `/dispatch/api/sync`, `/dispatch/api/notifications` | `/dispatch/api/watch` |
 
 From another device, check `curl -I https://switchboard.example.com/health` for 204, then open the app. Pairing never opens a network path on its own.
 
@@ -242,11 +253,11 @@ In Paseo, **Agents** shows cross-machine Switchboard messages separately from yo
 
 ## Install Dispatch on a phone
 
-Update the Hub, Switchboard plugin and Dispatch plugin together. On the board host, use the existing daemon home and the same plugin IDs. Back up the board and plugin sources first. For directory installs replace the source files, then run `paseo plugin reload paseo-switchboard` and `paseo plugin reload paseo-dispatch`. Do not install a second board. Keep that daemon running and the Switchboard host paired and unpaused. Both plugin versions must support the private phone lease file. During an upgrade a mismatched host may stop syncing until both plugins are reloaded.
+Upgrade the hub first. Use the matching [Switchboard](https://github.com/yannelli/paseo-switchboard/releases/latest/download/paseo-switchboard.zip) and [Dispatch](https://github.com/yannelli/paseo-dispatch/releases/latest/download/paseo-dispatch.zip) plugins on the same daemon. For a new Dispatch installation, review the extracted files and run `paseo plugin add "$PWD/paseo-dispatch"` from their parent folder. On the board host, use the existing daemon home and the same plugin IDs. Back up the board and plugin sources first. For directory installs replace the source files, then run `paseo plugin reload paseo-switchboard` and `paseo plugin reload paseo-dispatch`. Do not install a second board. Keep that daemon running and the Switchboard host paired and unpaused. Both plugin versions must support the private phone lease file. During an upgrade a mismatched host may stop syncing until both plugins are reloaded.
 
-1. Set up [the master passkey](#one-master-passkey) once. Use the same HTTPS hostname on the phone. The proxy must forward the whole origin, including cookies and POST requests on `/dispatch/api/` and `/api/dispatch`, without caching.
+1. Set up [the master passkey](#one-master-passkey) once. Use the same HTTPS hostname on the phone. Check the [proxy routes](#cloudflare-or-reverse-proxy). The host uses `/api/dispatch`; the phone uses its own cookies under `/dispatch/api/`.
 2. Visit **/dispatch/**. On iPhone use **Share → Add to Home Screen**. On Android use **Install Dispatch** or the browser’s install menu. Open the installed app before signing in with the master passkey. This app has its own key and registration. In strict mode compare the phone fingerprint and approve the new Dispatch browser in **Manage hub**.
-3. In the original Dispatch plugin open **Project settings → Phone access**. Enter the fingerprint shown on the phone. Choose the projects this phone may read and edit. Optionally enable **Allow existing agent assignments**. Choose **Authorize phone**. This replaces the previous phone and does not include future projects.
+3. In the original Dispatch plugin open **Project settings → Phone access**. Enter the fingerprint shown on the phone. Choose the projects this phone may read and edit. Leave **Allow existing agent assignments** off unless the phone should assign work. Assignments require a connected agent with both Dispatch tools, global agent tools enabled and **List tasks** and **Complete** allowed in that project. Choose **Authorize phone**. This replaces the previous phone and does not include future projects.
 4. Compare the host fingerprint on the phone with **Switchboard → Network → Host fingerprint**. Only connect on a match. Enable notifications in Dispatch settings for generic inbox alerts. The app needs neither a project mapping nor a running Paseo client on the phone.
 5. **Answer** saves the answer and returns the item to Tasks. **Reply & assign** or **Assign** requires explicit confirmation and a connected project agent. It sends a fixed assignment with the item ID, never a custom prompt or new-agent settings. Marking an item handled does not merge or deploy anything.
 
@@ -256,11 +267,9 @@ The host exports selected projects to a private local phone folder. The Hub keep
 
 Use **Phone access → Revoke phone** to stop local publication. The next host poll withdraws the lease. To cut off Hub access immediately, revoke the Dispatch browser in **Manage hub**. Removing the master passkey revokes all its browsers. For a replacement host or a lost phone, revoke the old browser and repeat pairing with a new device key.
 
-### Legacy Switchboard inbox sharing
+### Switchboard inbox sharing
 
-These controls apply only to the optional project-sharing variant of Dispatch, not the standalone phone app. Do not enable snapshot sharing for a private phone board.
-
-Use a Dispatch build with the sharing controls. Use it on the same daemon as Switchboard. For a new installation, extract it and run `paseo plugin add "$PWD/paseo-dispatch"`. For a directory-backed installation, back up the existing source and board before updating its files, then run `paseo plugin reload paseo-dispatch`. Don't add a duplicate ID.
+Use the same Dispatch ZIP. This opt-in sends snapshots to eligible Switchboard browsers, independently of phone authorization. Both sharing and owner actions start off. Upgrades preserve existing project settings. Revoking a phone does not turn off snapshots, and turning off snapshots does not revoke a phone.
 
 1. In **Dispatch → Project settings → Project access**, select the project, copy its **Project ID** and turn on **Publish snapshots**. This shares tasks, decisions, links and recent history. Agent tools are controlled separately.
 2. In **Switchboard → Project settings → Access → Edit access**, enter that Dispatch ID and save. In strict mode, also enable **Outbound** for the browser's owner address and choose **Custom** or **Full** on the host.
@@ -297,6 +306,6 @@ Unchanged polls and socket checks update presence at most once per device per 30
 
 ## Build from source
 
-Use Go 1.27.5. Run `go test ./...`, `go vet ./...` and `scripts/build.sh`. This produces all six targets under `dist/` and supplies the binaries for Docker. Run `node --test tests/routing.test.mjs` with Node 24. With Playwright and Chromium installed, run `NODE_PATH=$(npm root -g) node web-tests/browser.cjs` for the synthetic browser checks and `NODE_PATH=$(npm root -g) node web-tests/master.cjs` for passkey sign-in. For the standalone phone test use `NODE_PATH="$(npm root -g):$(npm root -g)/@getpaseo/cli/node_modules" node web-tests/dispatch.cjs` with the Paseo CLI, Chromium and sibling plugin worktrees. It creates disposable daemon homes and uses only loopback. To package a release, run `scripts/package.sh /path/to/new-output ../paseo-switchboard` after building. Pass a compatible Dispatch checkout as the third argument for its optional ZIP.
+Use Go 1.27.5. Run `go test ./...`, `go vet ./...` and `scripts/build.sh`. This produces all six targets under `dist/` and supplies the binaries for Docker. Run `node --test tests/routing.test.mjs` with Node 24. With Playwright and Chromium installed, run `NODE_PATH=$(npm root -g) node web-tests/browser.cjs` for the synthetic browser checks and `NODE_PATH=$(npm root -g) node web-tests/master.cjs` for passkey sign-in. For the standalone phone test use `NODE_PATH="$(npm root -g):$(npm root -g)/@getpaseo/cli/node_modules" node web-tests/dispatch.cjs` with the Paseo CLI, Chromium and sibling plugin worktrees. It creates disposable daemon homes and uses only loopback. To package a release, run `scripts/package.sh /path/to/new-output ../paseo-switchboard ../paseo-dispatch` after building.
 
 Run `pwsh -NoProfile -File tests/setup.test.ps1` to check Windows architecture selection. On Linux, run `sh tests/install.sh /path/to/new-output` with PowerShell and util-linux installed to test the two download commands against the local release.

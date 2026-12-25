@@ -1,4 +1,4 @@
-const cache = 'switchboard-shell-8'
+const cache = 'switchboard-shell-9'
 const assets = new Set([
   '/', '/base.css', '/workspace.css', '/app.js', '/model.js', '/store.js',
   '/device.js', '/master.js', '/ui.js', '/workspace.js', '/queue.js', '/navigation.js', '/agents.js', '/reader.js', '/settings.js',

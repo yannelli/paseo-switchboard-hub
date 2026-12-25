@@ -24,4 +24,4 @@ Choose **1** for the hub, **2** for the Paseo plugin or **3** for both. You can 
 
 Already installed? Use the [upgrade or repair launcher](../README.md#upgrade-an-existing-installation) in the new kit. Upgrading from 0.2.x switches paired devices to Allow all.
 
-[Pair a device](../README.md#pair-a-device) · [Cloudflare or reverse proxy](../README.md#cloudflare-or-reverse-proxy) · [Install on iPhone](../README.md#iphone-or-ipad)
+[Pair a device](../README.md#pair-a-device) · [Cloudflare or reverse proxy](../README.md#cloudflare-or-reverse-proxy) · [Install on iPhone](../README.md#iphone-or-ipad) · [Set up Dispatch](../README.md#install-dispatch-on-a-phone)

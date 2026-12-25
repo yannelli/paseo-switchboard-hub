@@ -1,4 +1,4 @@
-const cache = 'dispatch-shell-2'
+const cache = 'dispatch-shell-3'
 const urls = new Set([
   './', 'app.js', 'auth.js', 'watch.js', 'board.js', 'ui.js', 'details.js', 'style.css',
   'manifest.webmanifest', 'mark.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',

@@ -141,7 +141,7 @@ Require HTTPS and bypass caching on this hostname. Skip the DNS command if alrea
 `, host, host, host, upstream)
 		steps = "Point DNS here. Set certificate paths, include the file under http, then run nginx -t before reloading."
 	case "5":
-		fmt.Fprintln(out, "Proxy the whole origin. Preserve Host, Origin, Authorization and X-Unlock. Enable WebSockets on /api/watch. Disable caching.")
+		fmt.Fprintln(out, "Proxy the whole origin. Preserve Host, Origin, Authorization, X-Unlock and cookies. Enable WebSockets on /api/watch and /dispatch/api/watch. Disable caching.")
 		return nil
 	default:
 		return errors.New("choose a listed connection")
