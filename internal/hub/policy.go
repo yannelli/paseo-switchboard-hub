@@ -3,6 +3,7 @@ package hub
 import (
 	"database/sql"
 	"errors"
+	"slices"
 )
 
 // The policy row doubles as the migration marker. Opening a second console or
@@ -123,6 +124,11 @@ func setStrict(tx *sql.Tx, value string) error {
 	if value != "on" && value != "off" {
 		return invalid
 	}
+	// The other mode may have different aliases, titles and restrictions. Wait for a fresh profile.
+	if _, err := tx.Exec(`UPDATE devices SET data=json_set(data,'$.endpoints',json('[]'))
+		WHERE json_array_length(data,'$.endpoints')>0 AND (SELECT strict FROM policy)<>?`, value == "on"); err != nil {
+		return err
+	}
 	if _, err := tx.Exec("UPDATE policy SET strict=?", value == "on"); err != nil {
 		return err
 	}
@@ -148,6 +154,10 @@ func setStrict(tx *sql.Tx, value string) error {
 		}
 	}
 	return nil
+}
+
+func (d *device) withdraw(project string) {
+	d.Endpoints = slices.DeleteFunc(d.Endpoints, func(e Endpoint) bool { return e.Project == project })
 }
 
 func setGrant(tx *sql.Tx, d *device, project, value string) error {
@@ -182,6 +192,9 @@ func setGrant(tx *sql.Tx, d *device, project, value string) error {
 	}
 	if value == "full" {
 		return nil
+	}
+	if value == "off" {
+		d.withdraw(project)
 	}
 	_, err := tx.Exec("DELETE FROM events WHERE project=? AND (sender=? OR (recipient=? AND ?='off'))", project, d.ID, d.ID, value)
 	return err

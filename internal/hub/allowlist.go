@@ -46,6 +46,13 @@ func setAllowlist(tx *sql.Tx, project, value string) error {
 		if d.grant(project) != "" {
 			continue
 		}
+		count := len(d.Endpoints)
+		d.withdraw(project)
+		if len(d.Endpoints) != count {
+			if err = d.save(tx); err != nil {
+				return err
+			}
+		}
 		if _, err = tx.Exec("DELETE FROM events WHERE project=? AND (sender=? OR recipient=?)", project, d.ID, d.ID); err != nil {
 			return err
 		}

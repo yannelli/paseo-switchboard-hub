@@ -166,7 +166,7 @@ func (h *Hub) state(tx *sql.Tx, self *device, candidates []string) (any, error) 
 			return nil, err
 		}
 	}
-	return map[string]any{"masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
+	return map[string]any{"endpointStatus": true, "endpointReadOnly": true, "masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
 }
 func publish(d *device, p Profile) error {
 	if d.Kind != "host" {
@@ -187,6 +187,9 @@ func publish(d *device, p Profile) error {
 			return denied
 		}
 		if found[k] || !slug.MatchString(e.Address) || len(e.Title) > 180 || len(e.Capabilities) > 32 {
+			return invalid
+		}
+		if e.Status != "" && (!d.allowAll || e.Address == "owner" || e.Status != "running" && e.Status != "idle") {
 			return invalid
 		}
 		for _, cap := range e.Capabilities {
