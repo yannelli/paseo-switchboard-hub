@@ -27,7 +27,7 @@ import (
 	_ "time/tzdata"
 )
 
-const Version = "0.4.0"
+const Version = "0.4.1"
 const schema = `
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT UNIQUE, token TEXT UNIQUE, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS policy (id INTEGER PRIMARY KEY, strict INTEGER NOT NULL, revision INTEGER NOT NULL, recovery INTEGER NOT NULL);
