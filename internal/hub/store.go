@@ -31,6 +31,7 @@ const Version = "0.4.0"
 const schema = `
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT UNIQUE, token TEXT UNIQUE, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS policy (id INTEGER PRIMARY KEY, strict INTEGER NOT NULL, revision INTEGER NOT NULL, recovery INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS allowlists (project TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS projects (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS invites (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
@@ -56,6 +57,7 @@ type Hub struct {
 }
 
 type Endpoint struct {
+	ReadOnly     bool     `json:"readOnly,omitempty"`
 	Project      string   `json:"project"`
 	Address      string   `json:"address"`
 	Title        string   `json:"title"`
@@ -85,6 +87,7 @@ type device struct {
 	MasterSession bool
 	Overrides     map[string]string `json:",omitempty"`
 	allowAll      bool
+	allowlists    map[string]bool
 	Blocked       map[string]bool
 	Created       int64
 	Credential    *wa.Credential
@@ -236,6 +239,13 @@ func get(tx *sql.Tx, id string) (*device, error) {
 		return nil, err
 	}
 	d.allowAll = !strict
+	if d.allowAll {
+		var err error
+		d.allowlists, err = allowlists(tx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	d.Online = d.Status == "active" && now()-d.Seen < 65000
 	return &d, nil
 }

@@ -60,7 +60,7 @@ func (h *Hub) manage(r *http.Request) (any, error) {
 			return h.snapshot(tx, &s)
 		})
 		return s, err
-	case "approve", "admin", "pair", "master-code", "master-remove", "strict", "lock", "unlock", "pause", "resume", "revoke", "rename", "notes", "grant", "block", "unblock", "backup", "push-test":
+	case "approve", "admin", "pair", "master-code", "master-remove", "strict", "lock", "unlock", "pause", "resume", "revoke", "rename", "notes", "allowlist", "grant", "block", "unblock", "backup", "push-test":
 		out, err := h.command(m.Command, &m)
 		if err != nil {
 			return nil, err

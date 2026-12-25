@@ -99,7 +99,11 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 			save := d.seenDue
 			switch op {
 			case "state":
-				out, err = h.state(tx, d)
+				var q struct{ Projects []string }
+				if r.ContentLength != 0 && decode(r, &q) != nil {
+					return invalid
+				}
+				out, err = h.state(tx, d, q.Projects)
 			case "publish":
 				var p Profile
 				if err = decode(r, &p); err == nil {

@@ -88,6 +88,84 @@ test('Allow all, admin pairing, project overrides and persistent strict mode',as
  assert.equal((await view()).Locked,false);
 });
 
+test('project allowlists, agent read access and removal apply at the hub',async t=>{
+ const home={...env,SWITCHBOARD_DATA:join(dir,'rules')};
+ const code=execFileSync(binary,['setup','--url',url,'--listen',address],{env:home,encoding:'utf8'}).trim().match(/(\d{8})$/)[1];
+ await start(home);
+ t.after(stop);
+ const desk=connect(await pair(url,code,'desk','host'));
+ const view=()=>desk.manage({action:'view'});
+ const manage=async(action,fields={})=>desk.manage({action,revision:(await view()).Revision,...fields});
+ const attach=async(name,kind)=>connect(await pair(url,(await manage('pair')).message,name,kind));
+ const west=await attach('west','host'), phone=await attach('phone','browser');
+ const id=(await desk.state()).self.id, other=(await west.state()).self.id;
+ const project='violet', list={project,value:'on'}, grant=(id,value)=>manage('grant',{project,id,value});
+ const endpoint={project,address:'build',title:'Hidden title',capabilities:[]};
+ const publish=readOnly=>desk.publish({description:'',tags:[],platform:'',endpoints:[{...endpoint,readOnly}]});
+ await publish(false);
+ const msg={project,source:'build',target:'owner',kind:'ask',to:other,body:{title:'Ready?',text:'Check'}};
+ await desk.send(msg);
+ await grant(id,'full');
+ for(const client of [west,phone]){
+   await assert.rejects(client.manage({action:'allowlist',...list,revision:(await view()).Revision}),{status:403});
+ }
+ await assert.rejects(desk.manage({action:'allowlist',...list,revision:0}),{status:409});
+ await manage('allowlist',list);
+ await stop();
+ await start(home);
+ assert.equal((await view()).Allowlists[project],true);
+ const later=await attach('later','host');
+ for(const client of [west,phone,later]){
+   assert.doesNotMatch(JSON.stringify(await client.state()),/violet|Hidden title/);
+   assert.deepEqual(await client.inbox(),[]);
+ }
+ await assert.rejects(west.publish({endpoints:[endpoint]}),{status:403});
+ await assert.rejects(desk.send(msg));
+ await grant(other,'read');
+ assert.deepEqual(await west.inbox(),[]);
+ await desk.send(msg);
+ assert.equal((await west.inbox()).length,1);
+ const back={...msg,to:id,source:'owner',target:'build'};
+ await assert.rejects(west.send(back),{status:403});
+ await grant(other,'full');
+ const pending=await desk.send(msg);
+ await publish(true);
+ await west.ack([pending.id]);
+ assert.ok(!(await west.inbox()).some(e=>e.id===pending.id));
+ await assert.rejects(desk.send(msg),{status:403});
+ await assert.rejects(west.send({...back,kind:'remote'}),{status:403});
+ await west.send(back);
+ await publish(false);
+ assert.equal((await desk.inbox()).find(e=>e.id===pending.id).delivered,false);
+ const browser=(await phone.state()).self.id;
+ await grant(browser,'full');
+ await grant(other,'read');
+ await assert.rejects(phone.send({...msg,source:'owner',kind:'action'}),{status:403});
+ await grant(other,'full');
+ await phone.send({...msg,source:'owner',kind:'action'});
+ await grant(browser,'off');
+ assert.ok(!(await west.inbox()).some(e=>e.kind==='action'));
+ await manage('block',{id,value:other});
+ assert.deepEqual(await west.inbox(),[]);
+ assert.ok(!(await west.state()).peers.some(p=>p.id===id));
+ await manage('unblock',{id,value:other});
+ await grant(other,'inherit');
+ assert.equal((await west.state()).self.projects[project],undefined);
+ await grant(other,'off');
+ await manage('allowlist',{project,value:'off'});
+ assert.equal((await west.state()).self.projects[project],undefined);
+ assert.equal((await later.state()).self.projects[project],'full');
+ await manage('strict',{value:'on'});
+ await assert.rejects(manage('allowlist',list),{status:400});
+ await grant(other,'read');
+ await manage('strict',{value:'off'});
+ assert.equal((await west.state()).self.projects[project],undefined);
+ await grant(other,'inherit');
+ assert.equal((await west.state()).self.projects[project],'full');
+ await manage('strict',{value:'on'});
+ assert.equal((await west.state()).self.projects[project],'read');
+});
+
 test('two hosts, one browser, restart and revocation',async()=>{
  admin('setup','--strict','--url',url,'--listen',address);
  await start();

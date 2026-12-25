@@ -22,7 +22,7 @@ func (c Config) Upstream() string {
 type Device struct {
 	Blocked                                                           map[string]bool
 	ID, Name, Kind, Status, Fingerprint, Notes, Description, Platform string
-	Projects                                                          map[string]string
+	Projects, Overrides                                               map[string]string
 	Online, Push, Passkey, Admin                                      bool
 	LastSeen                                                          int64
 }
@@ -32,6 +32,7 @@ type Dashboard struct {
 	Revision, InviteExpires          int64
 	Devices                          []Device
 	Audit, Projects                  []string
+	Allowlists                       map[string]bool
 	Pending, Delivered, Expiring     int
 }
 type Command struct {

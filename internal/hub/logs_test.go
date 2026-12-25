@@ -67,7 +67,10 @@ func changes(t *testing.T, h *Hub) int64 {
 func TestPollWrites(t *testing.T) {
 	h := openLogHub(t, t.TempDir())
 	addLogDevice(t, h)
-	if _, err := h.db.Exec("INSERT INTO events(id,sender,recipient,expires,packet) VALUES('evt','phone','desk',?,'{}')", now()+60000); err != nil {
+	if _, err := h.db.Exec(`INSERT INTO devices(id, data) VALUES('phone','{"id":"phone","Status":"active","kind":"browser"}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.db.Exec(`INSERT INTO events(id,sender,recipient,expires,packet) VALUES('evt','phone','desk',?,'{"id":"evt","from":"phone","to":"desk","source":"owner","target":"owner","kind":"message","project":"general"}')`, now()+60000); err != nil {
 		t.Fatal(err)
 	}
 	start := changes(t, h)
@@ -89,6 +92,9 @@ func TestPollWrites(t *testing.T) {
 	}
 	if delta := changes(t, h) - baseline; delta != 0 {
 		t.Fatalf("500 unchanged polls changed %d rows", delta)
+	}
+	if _, err := h.db.Exec("DELETE FROM devices WHERE id='phone'"); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := h.db.Exec(`UPDATE devices SET data=json_set(data,'$.seen',?)`, now()-66000); err != nil {
 		t.Fatal(err)

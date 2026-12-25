@@ -37,23 +37,29 @@ func (d *device) allows(project, alias string) bool {
 	}
 	return slices.ContainsFunc(d.Endpoints, func(e Endpoint) bool { return e.Project == project && e.Address == alias })
 }
+func (d *device) writable(project, alias string) bool {
+	return d.grant(project) == "full" && !slices.ContainsFunc(d.Endpoints, func(e Endpoint) bool {
+		return e.Project == project && e.Address == alias && e.ReadOnly
+	})
+}
+
 func (p packet) allowed(src, dst *device) bool {
 	if src.Blocked[dst.ID] || dst.Blocked[src.ID] {
 		return false
 	}
-	if src.ID != p.From || dst.ID != p.To || p.From == p.To || src.grant(p.Project) != "full" || !src.allows(p.Project, p.Source) || !dst.allows(p.Project, p.Target) {
+	if src.ID != p.From || dst.ID != p.To || p.From == p.To || !src.writable(p.Project, p.Source) || !src.allows(p.Project, p.Source) || !dst.allows(p.Project, p.Target) {
 		return false
 	}
 	switch p.Kind {
 	case "observe":
 		return src.Kind == "host" && dst.Kind == "browser" && p.Source != "owner" && p.Target == "owner"
 	case "remote", "remote-result":
-		return src.Kind == "host" && dst.Kind == "host" && dst.grant(p.Project) == "full" &&
+		return src.Kind == "host" && dst.Kind == "host" && dst.writable(p.Project, p.Target) &&
 			(p.Kind == "remote" && p.Target != "owner" && p.ID == p.Thread || p.Kind == "remote-result" && p.Source != "owner" && p.ID != p.Thread)
 	case "dispatch", "decision":
 		return src.Kind == "host" && dst.Kind == "browser" && p.Source == "owner" && p.Target == "owner"
 	case "action":
-		return src.Kind == "browser" && dst.Kind == "host" && p.Source == "owner" && p.Target == "owner"
+		return src.Kind == "browser" && dst.Kind == "host" && dst.writable(p.Project, p.Target) && p.Source == "owner" && p.Target == "owner"
 	case "read", "handled":
 		return src.Kind == "browser" && dst.Kind == "browser"
 	case "message", "delegate", "ask", "reply", "result", "error":
@@ -157,15 +163,29 @@ func ack(tx *sql.Tx, d *device, ids []string) ([]string, error) {
 	}
 	var changed []string
 	for _, id := range ids {
-		var src string
-		err := tx.QueryRow("UPDATE events SET delivered=1 WHERE id=? AND recipient=? AND delivered=0 AND expires>? RETURNING sender", id, d.ID, now()).Scan(&src)
+		var raw string
+		err := tx.QueryRow("SELECT packet FROM events WHERE id=? AND recipient=? AND delivered=0 AND expires>?", id, d.ID, now()).Scan(&raw)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		changed = append(changed, src)
+		var p packet
+		if err = json.Unmarshal([]byte(raw), &p); err != nil {
+			return nil, err
+		}
+		src, err := get(tx, p.From)
+		if err != nil {
+			return nil, err
+		}
+		if !p.allowed(src, d) {
+			continue
+		}
+		if _, err = tx.Exec("UPDATE events SET delivered=1 WHERE id=?", id); err != nil {
+			return nil, err
+		}
+		changed = append(changed, src.ID)
 	}
 	return changed, nil
 }

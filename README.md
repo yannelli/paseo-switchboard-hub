@@ -149,7 +149,7 @@ The CLI shortcut also supports `version`, `pair` and `backup`. It needs the remo
 3. **Other devices:** On the admin host, open **Network → Manage hub → Pair device** (**Pair** on phones). Scan the QR code in a browser or enter the eight digits on the other device. Each code works once for five minutes. A new code replaces the previous one.
 4. With **Allow all**, send a message in `general`. With **Strict mode**, choose **Review** in **Manage hub**, compare the fingerprint and select **Approve** within ten minutes. Give both devices the same project. Set up routes under **Project settings → Access** on each host.
 
-Use **Manage hub** to switch modes, set project exceptions, change admin hosts, rename, pause, revoke or block devices, test push, back up, check the audit log or lock and unlock the hub. **Full**, **Read** and **Off** apply to the selected device and mode. Ordinary pairing does not make a device an admin.
+Use **Manage hub** to switch modes, set project exceptions, change admin hosts, rename, pause, revoke or block devices, test push, back up, check the audit log or lock and unlock the hub. **Allow**, **Read** and **Deny** apply to the selected device and mode. In **Allow all**, use **Project access** on an admin host to allowlist devices for one project. Select **Allow** or **Read** on each device to keep before switching to **Allowlist**. **Remove** restores the current default. Blocks take precedence. Ordinary pairing does not make a device an admin.
 
 ### One master passkey
 

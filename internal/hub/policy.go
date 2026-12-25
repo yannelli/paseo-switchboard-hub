@@ -96,9 +96,12 @@ func (d *device) grant(name string) string {
 	switch d.Overrides[name] {
 	case "off":
 		return ""
-	case "read":
-		return "read"
+	case "read", "full":
+		return d.Overrides[name]
 	default:
+		if d.allowlists[name] {
+			return ""
+		}
 		return "full"
 	}
 }
@@ -154,18 +157,28 @@ func setGrant(tx *sql.Tx, d *device, project, value string) error {
 	if err := remember(tx, project); err != nil {
 		return err
 	}
-	if value != "read" && value != "off" && value != "full" {
+	if value != "read" && value != "off" && value != "full" && value != "inherit" {
 		return errors.New("choose full, read or off")
 	}
 	if d.allowAll {
 		if d.Overrides == nil {
 			d.Overrides = map[string]string{}
 		}
-		d.Overrides[project] = value
-	} else if value == "off" {
+		if value == "inherit" {
+			delete(d.Overrides, project)
+		} else {
+			d.Overrides[project] = value
+		}
+	} else if value == "off" || value == "inherit" {
 		delete(d.Projects, project)
 	} else {
 		d.Projects[project] = value
+	}
+	if value == "inherit" {
+		value = d.grant(project)
+		if value == "" {
+			value = "off"
+		}
 	}
 	if value == "full" {
 		return nil
