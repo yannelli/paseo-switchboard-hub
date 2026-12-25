@@ -3,6 +3,7 @@ package console
 type Config struct {
 	URL, Listen, Email, BackupDir string
 	AutoTLS                       bool
+	Cloudflare                    bool `json:"-"`
 }
 type Device struct {
 	Blocked                                                           map[string]bool

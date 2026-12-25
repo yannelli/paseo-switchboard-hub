@@ -1,10 +1,14 @@
 services:
   switchboard:
     build: .
-    image: switchboard:0.1.0
+    logging:
+      driver: local
+      options:
+        max-size: "4m"
+        max-file: "3"
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8787:8787"
+      - "127.0.0.1:${SWITCHBOARD_PORT:-8787}:8787"
     volumes:
       - switchboard:/data
     cap_drop: [ALL]

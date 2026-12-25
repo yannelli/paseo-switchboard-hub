@@ -1,0 +1,163 @@
+package install
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
+func toolsDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(home) {
+		return "", errors.New("expected an absolute home directory")
+	}
+	return filepath.Join(home, ".switchboard-tools"), nil
+}
+
+func privateDir(path string) error {
+	if err := os.Mkdir(path, 0700); !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm()&0022 != 0) {
+		return fmt.Errorf("expected a private directory at %s", path)
+	}
+	return nil
+}
+
+func copyBinary(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0700)
+	if err != nil {
+		return fmt.Errorf("cannot install a new binary: %w", err)
+	}
+	_, err = io.Copy(out, in)
+	return errors.Join(err, out.Close())
+}
+
+func (w *wizard) native(manage bool) error {
+	if manage {
+		action, err := w.action("serve", "setup")
+		if err != nil {
+			return err
+		}
+		return w.exec(w.exe, action)
+	}
+	tools, err := toolsDir()
+	if err != nil {
+		return err
+	}
+	bin := filepath.Join(tools, "bin")
+	dst := filepath.Join(bin, "switchboard")
+	if runtime.GOOS == "windows" {
+		dst += ".exe"
+	}
+	data := os.Getenv("SWITCHBOARD_DATA")
+	if data == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return err
+		}
+		data = filepath.Join(base, "switchboard")
+	}
+	_, err = os.Lstat(filepath.Join(data, "config.json"))
+	setup := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !setup {
+		return err
+	}
+	fmt.Fprintf(w.out, "Binary: %s\nData: %s\n", dst, data)
+	if !setup {
+		fmt.Fprintln(w.out, "Keeping the existing configuration. Skipping setup.")
+	}
+	if ok, err := w.confirm("Install for this account?"); err != nil || !ok {
+		return err
+	}
+	if err = privateDir(tools); err != nil {
+		return err
+	}
+	if err = privateDir(bin); err != nil {
+		return err
+	}
+	if err = copyBinary(w.exe, dst); err != nil {
+		return err
+	}
+	if setup {
+		if err = w.exec(dst, "setup"); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(w.out, "Run %s to start the server and console. Quitting stops the server.\n", dst)
+	if ok, err := w.confirm("Run now?"); err != nil || !ok {
+		return err
+	}
+	return w.exec(dst)
+}
+
+func (w *wizard) plugin() error {
+	const id = "paseo-switchboard"
+	tools, err := toolsDir()
+	if err != nil {
+		return err
+	}
+	src, dst := filepath.Join(w.root, id), filepath.Join(tools, id)
+	fmt.Fprintf(w.out, "Review %s before installing. This trusted plugin runs with the Paseo daemon's OS permissions.\nInstall to %s only if this plugin is not already registered.\n", src, dst)
+	answer, err := w.ask("Type TRUST to install", "")
+	if err != nil || answer != "TRUST" {
+		return err
+	}
+	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && !d.Type().IsRegular() {
+			return fmt.Errorf("unexpected plugin file: %s", path)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	manifest, err := os.ReadFile(filepath.Join(src, "paseo-plugin.json"))
+	if err != nil {
+		return err
+	}
+	var plugin struct{ ID string }
+	if err = json.Unmarshal(manifest, &plugin); err != nil {
+		return err
+	}
+	if plugin.ID != id {
+		return errors.New("expected the paseo-switchboard plugin")
+	}
+	if err = privateDir(tools); err != nil {
+		return err
+	}
+	if err = os.Mkdir(dst, 0700); err != nil {
+		return fmt.Errorf("need a new plugin directory: %w", err)
+	}
+	if err = os.CopyFS(dst, os.DirFS(src)); err != nil {
+		return err
+	}
+	if err = w.exec("paseo", "plugin", "add", dst); err != nil {
+		return err
+	}
+	if err = w.exec("paseo", "plugin", "ls", id); err != nil {
+		return err
+	}
+	fmt.Fprintln(w.out, "Check for running, then open Switchboard in Paseo to pair. Grant access only to the projects you choose.")
+	return nil
+}

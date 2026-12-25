@@ -17,11 +17,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/x/term"
 	"github.com/yannelli/paseo-switchboard-hub/internal/console"
+	"github.com/yannelli/paseo-switchboard-hub/internal/edge"
 	"github.com/yannelli/paseo-switchboard-hub/internal/hub"
+	"github.com/yannelli/paseo-switchboard-hub/internal/install"
 	"golang.org/x/crypto/acme/autocert"
 	_ "golang.org/x/crypto/x509roots/fallback"
 )
@@ -41,7 +44,7 @@ func main() {
 	}
 }
 
-func run() error {
+func run() (resultErr error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return err
@@ -60,6 +63,11 @@ func run() error {
 	case "help", "--help", "-h":
 		fmt.Println(`Switchboard • private inbox
   switchboard                  Start setup or open the console
+  switchboard install [KIT]    Guided installation and management
+  switchboard edge [URL HTTP]  Prepare Cloudflare, Caddy or nginx
+  switchboard tunnel FILE      Run cloudflared with a private token file
+  switchboard terminal [HOST]  Open your SSH terminal
+  switchboard cli HOST ACTION  SSH to a remote hub (status, manage, backup, pair, version)
   switchboard setup            Configure without serving
   switchboard serve            Serve from SWITCHBOARD_DATA
   switchboard manage           Open the management console
@@ -79,6 +87,35 @@ For unattended setup: switchboard setup --url https://hub.example.com --listen 1
 	case "version", "--version":
 		fmt.Println(hub.Version)
 		return nil
+	case "install":
+		root := "."
+		if len(args) > 1 {
+			return errors.New("enter the extracted kit directory")
+		}
+		if len(args) == 1 {
+			root = args[0]
+		}
+		root, err = filepath.Abs(root)
+		if err != nil {
+			return err
+		}
+		return install.Run(root)
+	case "terminal", "cli":
+		return terminal(action, args)
+	case "tunnel":
+		return edge.Tunnel(args)
+	case "edge":
+		if len(args) == 2 {
+			return edge.Run(args[0], args[1], false)
+		}
+		if len(args) != 0 {
+			return errors.New("use edge [HTTPS_ORIGIN HTTP_UPSTREAM]")
+		}
+		cfg, err := hub.ReadConfig(dir)
+		if err != nil {
+			return err
+		}
+		return edge.Run(cfg.URL, "http://"+cfg.Listen, false)
 	case "restore":
 		if len(args) != 1 {
 			return errors.New("pass a backup directory")
@@ -114,6 +151,16 @@ For unattended setup: switchboard setup --url https://hub.example.com --listen 1
 					return err
 				}
 			}
+			if err = hub.Validate(cfg); err != nil {
+				return err
+			}
+			if len(args) == 0 && !cfg.AutoTLS && strings.HasPrefix(cfg.URL, "https://") && os.Getenv("SWITCHBOARD_CONTAINER") != "1" {
+				if cfg.Cloudflare || (!strings.Contains(strings.TrimPrefix(cfg.URL, "https://"), ":") && net.ParseIP(strings.TrimPrefix(cfg.URL, "https://")) == nil) {
+					if err = edge.Run(cfg.URL, "http://"+cfg.Listen, cfg.Cloudflare); err != nil {
+						return err
+					}
+				}
+			}
 			if err = hub.SaveConfig(dir, cfg); err != nil {
 				return err
 			}
@@ -141,7 +188,7 @@ For unattended setup: switchboard setup --url https://hub.example.com --listen 1
 	if err != nil {
 		return err
 	}
-	defer h.Close()
+	defer func() { resultErr = errors.Join(resultErr, h.Close()) }()
 	switch action {
 	case "setup":
 		fmt.Println("Configured", cfg.URL)
@@ -191,8 +238,8 @@ func serve(h *hub.Hub, c console.Config, dir string, interactive bool) error {
 		return err
 	}
 	defer ln.Close()
-	server := &http.Server{Handler: h.Handler(assets), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 16384}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	server := &http.Server{ErrorLog: h.HTTPErrorLog(), Handler: h.Handler(assets), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 16384}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	done := make(chan error, 3)
 	if c.AutoTLS {
@@ -200,7 +247,7 @@ func serve(h *hub.Hub, c console.Config, dir string, interactive bool) error {
 		mgr := &autocert.Manager{Prompt: autocert.AcceptTOS, Cache: autocert.DirCache(filepath.Join(dir, "certs")), HostPolicy: autocert.HostWhitelist(u.Hostname()), Email: c.Email}
 		server.TLSConfig = mgr.TLSConfig()
 		server.TLSConfig.MinVersion = tls.VersionTLS12
-		challenge := &http.Server{Addr: ":80", Handler: mgr.HTTPHandler(http.NotFoundHandler()), ReadHeaderTimeout: 5 * time.Second}
+		challenge := &http.Server{ErrorLog: h.HTTPErrorLog(), Addr: ":80", Handler: mgr.HTTPHandler(http.NotFoundHandler()), ReadHeaderTimeout: 5 * time.Second}
 		defer challenge.Close()
 		go func() { done <- challenge.ListenAndServe() }()
 		go func() { done <- server.ServeTLS(ln, "", "") }()

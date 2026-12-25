@@ -1,4 +1,5 @@
 /dist/
+/switchboard-edge-*/
 /switchboard
 /.taste-skill/
 node_modules/

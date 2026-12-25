@@ -40,6 +40,7 @@ func TestSetup(t *testing.T) {
 		{false, []string{"enter", "enter", "enter"}, Config{URL: "http://localhost:8787", Listen: loopback}},
 		{false, []string{"j", "enter", "https://hub.local/", "enter", "enter", "enter", "enter"}, Config{URL: "https://hub.local", Listen: loopback}},
 		{true, []string{"enter", "https://hub.local", "enter", "enter", "enter"}, Config{URL: "https://hub.local", Listen: ":8787"}},
+		{false, []string{"j", "j", "enter", "https://hub.example.com", "enter", "enter", "enter"}, Config{URL: "https://hub.example.com", Listen: loopback, Cloudflare: true}},
 		{false, []string{"k", "enter", "hub.example.com", "enter", "a@example.com", "enter", "/backups", "enter", "enter"}, Config{URL: "https://hub.example.com", Listen: ":443", AutoTLS: true, Email: "a@example.com", BackupDir: "/backups"}},
 	} {
 		w := newWizard(tc.container)

@@ -1,0 +1,180 @@
+package install
+
+import (
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type fixture struct {
+	*wizard
+	home    string
+	log     strings.Builder
+	calls   []string
+	respond func(*exec.Cmd) (string, error)
+}
+
+func testWizard(t *testing.T, answers ...string) *fixture {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("SWITCHBOARD_DATA", filepath.Join(home, "my data"))
+	t.Setenv("SWITCHBOARD_PORT", "")
+	root := filepath.Join(home, "kit with spaces")
+	binary := filepath.Join(root, "dist", "linux-"+runtime.GOARCH, "switchboard")
+	writeFile(t, binary, "test binary")
+	f := &fixture{wizard: &wizard{root: root, exe: binary}, home: home}
+	f.in = strings.NewReader(strings.Join(answers, "\n") + "\n")
+	f.out = &f.log
+	f.checkPort = func(string) error { return nil }
+	f.run = func(c *exec.Cmd) error {
+		f.calls = append(f.calls, strings.Join(c.Args, " "))
+		if f.respond == nil {
+			return nil
+		}
+		output, err := f.respond(c)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(c.Stdout, output)
+		return err
+	}
+	return f
+}
+
+func writeFile(t *testing.T, name, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fixture) expect(t *testing.T, calls ...string) {
+	t.Helper()
+	if !slices.Equal(f.calls, calls) {
+		t.Fatalf("commands = %q; want %q", f.calls, calls)
+	}
+}
+
+func TestRoles(t *testing.T) {
+	if err := Run("relative"); err == nil {
+		t.Fatal("relative kit root accepted")
+	}
+	f := testWizard(t, "4")
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t)
+	for _, text := range []string{"Add to Home Screen", "Add to Dock", "fingerprints"} {
+		if !strings.Contains(f.log.String(), text) {
+			t.Errorf("missing %q", text)
+		}
+	}
+	f = testWizard(t, "5\r", "next input")
+	f.respond = func(c *exec.Cmd) (string, error) {
+		remaining, err := io.ReadAll(c.Stdin)
+		if string(remaining) != "next input\n" {
+			t.Errorf("child stdin = %q", remaining)
+		}
+		return "", err
+	}
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, f.exe+" terminal")
+	for _, answers := range [][]string{{"3", "yes"}, {"1", "1", "n"}, {"0"}} {
+		f = testWizard(t, answers...)
+		if err := f.start(); err != nil {
+			t.Fatal(err)
+		}
+		f.expect(t)
+		if _, err := os.Stat(filepath.Join(f.home, ".switchboard-tools")); !os.IsNotExist(err) {
+			t.Fatal("cancellation modified home")
+		}
+	}
+}
+
+func TestNativeInstall(t *testing.T) {
+	f := testWizard(t, "1", "1", "yes", "y")
+	dst := filepath.Join(f.home, ".switchboard-tools", "bin", "switchboard")
+	if runtime.GOOS == "windows" {
+		dst += ".exe"
+	}
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, dst+" setup", dst)
+	writeFile(t, f.exe, "different binary")
+	f.in = strings.NewReader("1\n1\ny\n")
+	if err := f.start(); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("repeat install: %v", err)
+	}
+	if body, err := os.ReadFile(dst); err != nil || string(body) != "test binary" {
+		t.Fatalf("installed file = %q, %v", body, err)
+	}
+	f.expect(t, dst+" setup", dst)
+}
+
+func TestExistingNativeConfig(t *testing.T) {
+	f := testWizard(t, "1", "1", "y", "n")
+	config := filepath.Join(os.Getenv("SWITCHBOARD_DATA"), "config.json")
+	writeFile(t, config, "existing")
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t)
+	if body, err := os.ReadFile(config); err != nil || string(body) != "existing" {
+		t.Fatalf("config = %q, %v", body, err)
+	}
+	f.in = strings.NewReader("2\n1\n3\n")
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, f.exe+" backup")
+}
+
+func TestTrustedPlugin(t *testing.T) {
+	f := testWizard(t, "3", "TRUST")
+	src := filepath.Join(f.root, "paseo-switchboard")
+	dst := filepath.Join(f.home, ".switchboard-tools", "paseo-switchboard")
+	writeFile(t, filepath.Join(src, "paseo-plugin.json"), `{"id":"paseo-switchboard"}`)
+	writeFile(t, filepath.Join(src, "server", "plugin.js"), "original")
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(src, "server", "plugin.js"), "edited")
+	f.in = strings.NewReader("3\nTRUST\n")
+	if err := f.start(); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("repeat plugin install: %v", err)
+	}
+	if body, err := os.ReadFile(filepath.Join(dst, "server", "plugin.js")); err != nil || string(body) != "original" {
+		t.Fatalf("permanent plugin = %q, %v", body, err)
+	}
+	f.expect(t, "paseo plugin add "+dst, "paseo plugin ls paseo-switchboard")
+}
+
+func TestPluginRejectsLinks(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks require additional Windows privileges")
+	}
+	f := testWizard(t, "3", "TRUST")
+	src := filepath.Join(f.root, "paseo-switchboard")
+	writeFile(t, filepath.Join(src, "paseo-plugin.json"), `{"id":"paseo-switchboard"}`)
+	if err := os.Symlink(f.exe, filepath.Join(src, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.start(); err == nil {
+		t.Fatal("plugin with symlink accepted")
+	}
+	f.expect(t)
+}

@@ -15,11 +15,12 @@ type setupMode int
 const (
 	local setupMode = iota
 	proxy
+	cloudflare
 	automatic
 	loopback = "127.0.0.1:8787"
 )
 
-var modes = []string{"Localhost", "Proxy / private HTTPS", "Automatic HTTPS"}
+var modes = []string{"Localhost", "Reverse proxy / private HTTPS", "Cloudflare Tunnel", "Automatic HTTPS"}
 
 type wizard struct {
 	screen
@@ -62,6 +63,8 @@ func (w *wizard) start() {
 	switch w.mode {
 	case local:
 		w.config.URL = "http://localhost:8787"
+	case cloudflare:
+		w.config.Cloudflare = true
 	case automatic:
 		w.config.Listen = ":443"
 		w.config.AutoTLS = true
@@ -72,9 +75,9 @@ func (w *wizard) start() {
 func (w *wizard) steps() []string {
 	steps := []string{"Connection"}
 	switch w.mode {
-	case proxy:
+	case proxy, cloudflare:
 		steps = append(steps, "HTTPS URL")
-		if !w.container {
+		if !w.container && w.mode != cloudflare {
 			steps = append(steps, "Listen address")
 		}
 	case automatic:
@@ -158,9 +161,9 @@ func (w *wizard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if w.step == 0 {
 		switch k.String() {
 		case "up", "k", "shift+tab":
-			w.mode = (w.mode + 2) % 3
+			w.mode = (w.mode + setupMode(len(modes)) - 1) % setupMode(len(modes))
 		case "down", "j", "tab":
-			w.mode = (w.mode + 1) % 3
+			w.mode = (w.mode + 1) % setupMode(len(modes))
 		}
 	} else if w.step < len(w.steps())-1 {
 		w.field.edit(msg)
@@ -184,7 +187,7 @@ func (w *wizard) View() tea.View {
 		for i, mode := range modes {
 			body += option(w.mode == setupMode(i), mode) + "\n"
 		}
-		hint = []string{"Local only · http://localhost:8787", "Use your own HTTPS endpoint.", "Ports 443 and 80. Accepts Let’s Encrypt terms."}[w.mode]
+		hint = []string{"Local only · http://localhost:8787", "Caddy, nginx or existing HTTPS.", "Outbound only · keep port 8787 private.", "Ports 443 and 80. Accepts Let’s Encrypt terms."}[w.mode]
 		keys = "↑↓  choose   Enter  next   Esc  cancel"
 	case "Review":
 		c := w.config

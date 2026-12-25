@@ -2,6 +2,23 @@
 
 Run one hub for the devices you want to connect. It serves the web inbox, queues encrypted messages and records which devices can use each project. It needs no Paseo installation. Install the Switchboard plugin on each Paseo daemon you want to connect. Dispatch is optional.
 
+## Guided setup
+
+[Download the setup ZIP](https://github.com/yannelli/paseo-switchboard-hub/releases/latest/download/switchboard-setup.zip) while signed in to GitHub. Check the file against **SHA256SUMS** on the [release page](https://github.com/yannelli/paseo-switchboard-hub/releases/latest). Extract it and open a terminal in the **switchboard** folder.
+
+- **macOS, Linux or Proxmox:** `sh setup.sh`
+- **Windows PowerShell:** `.\setup.ps1`. If scripts are restricted, run `.\dist\windows-amd64\switchboard.exe install` or use `windows-arm64` on ARM.
+
+Choose a role:
+
+1. **Install a server** → Native, Docker Compose or Proxmox LXC. Native installs to `~/.switchboard-tools/bin`. It keeps the existing configuration and won't overwrite the binary.
+2. **Manage a server** → choose the same deployment. Use this to open the console or check status, back up or start the service.
+3. **Install the Paseo plugin** → review the trusted code before typing `TRUST`. Run on the daemon computer with the local Paseo CLI. Files stay under `~/.switchboard-tools/paseo-switchboard`.
+4. **Browser, iOS and macOS** → connect to an existing hub. There's no server to install on a phone.
+5. **Owner SSH terminal** → open a terminal using a host you already trust.
+
+The full kit works without fetching packages. It includes all six hub binaries, the plugin and Docker build files. Keep it for container management. The smaller individual archives contain only the selected executable. For a single binary, use the setup below.
+
 ## Start the hub
 
 Use a machine that stays on. Pick the archive for **that machine**, not necessarily the computer you use to read the inbox. Apple Silicon uses macOS arm64. Intel Macs use macOS amd64. Windows and Linux x64 use amd64. Extract the archive first.
@@ -17,14 +34,34 @@ Use a machine that stays on. Pick the archive for **that machine**, not necessar
 Choose a setup mode with the arrow keys:
 
 - **Localhost** opens at `http://localhost:8787` on this machine only. Use it to try the inbox. It won't connect your iPhone.
-- **Proxy / private HTTPS** uses an existing HTTPS endpoint. Enter the exact lowercase origin, such as `https://switchboard.example.com`, with no path. Keep the default listener if the proxy runs on the same machine.
+- **Cloudflare Tunnel** keeps the listener on loopback. Enter the public HTTPS hostname. Choose a dashboard or locally managed tunnel after review.
+- **Reverse proxy / private HTTPS** uses an existing HTTPS endpoint. Enter the exact lowercase origin, such as `https://switchboard.example.com`, with no path. Keep the default listener if the proxy runs on the same machine.
 - **Automatic HTTPS** uses Let's Encrypt. It requires a DNS name pointing to this machine, inbound ports 80 and 443 and permission to bind both ports. Choose this only if you intend to expose the service.
 
 Press Enter to accept the default backup folder. Check the summary, then press Enter to finish. The console opens with the server running. **Quitting the combined console stops the server.** To keep it running separately, use `./switchboard setup` once if not already configured, then run `./switchboard serve` under your service manager and `./switchboard manage` in a terminal. Use the same OS account and data directory for both.
 
 A proxy must forward the original Host and Origin headers, allow WebSocket upgrades on `/api/watch`, and serve the whole origin, not a subpath. Keep the HTTP listener private. Check the public origin from each device: `/health` returns HTTP 204. Use a hostname rather than an IP for passkeys.
 
-### Docker instead
+### Cloudflare or reverse proxy
+
+Use a dedicated hostname, for example `https://switchboard.example.com`. Run the connector on the server, on the Docker host or inside the LXC. The guides create files in new private `switchboard-edge-*` directories under the working directory. They don't publish DNS, open a firewall, install certificates or start a tunnel. To repeat the guide:
+
+```sh
+switchboard edge https://switchboard.example.com http://127.0.0.1:8787
+```
+
+- **Cloudflare dashboard:** Create or select a tunnel. Add a published application for the hostname with **HTTP** service `127.0.0.1:8787`. Set **HTTP Host Header** to the public hostname. Require HTTPS, allow WebSockets and bypass caching for the hostname. Avoid an additional interactive login in front of the device API. Install cloudflared with token-file support. Save the token in a private file outside the kit (mode 600 on Unix). Run `switchboard tunnel /private/path/token` in a separate terminal or supervise the connector. Never enter the token as a command argument.
+- **Local tunnel:** Supply the UUID and absolute credentials JSON path for an existing tunnel. The wizard writes `cloudflared.yml` and prints the validation, DNS and launch commands. The credentials stay outside this file. Local validation does not test the public route.
+- **Caddy or nginx:** Choose one to generate a Caddyfile or nginx server block. Point DNS at your proxy. Caddy manages certificates automatically. For nginx, check the certificate paths and run `nginx -t` before reloading.
+- **Existing proxy:** Forward the entire hostname with the headers above, including Authorization and X-Unlock. Restrict any private network listener to the proxy host. The hub ignores forwarded-host overrides.
+
+From another device, check `curl -I https://switchboard.example.com/health` for 204, then open the app. Pairing never opens a network path on its own.
+
+### Docker Compose
+
+In the full setup kit, choose **Install a server → Docker Compose**. Use a local Docker engine running Linux containers. Confirm the project, loopback port and HTTPS origin. The installer builds, starts and configures the hub, then asks about your proxy. **Manage a server → Docker Compose** uses that project name for the console, status, backup, start, stop, restart or update. Update uses the new kit and reuses the data volume and published port. Back up first.
+
+For a manual installation:
 
 Extract `switchboard-docker.zip`. From its directory, run:
 
@@ -35,6 +72,25 @@ docker compose exec switchboard switchboard manage
 ```
 
 The image uses the included Linux binary for arm64 or amd64. The wizard asks for the HTTPS origin. Point your HTTPS proxy at `127.0.0.1:8787` on the Docker host. The named volume holds the database and backups. Quitting **manage** leaves the service running. Do not remove the volume when updating.
+
+### Proxmox LXC
+
+1. Download a matching Debian standard template in Proxmox VE. On the Proxmox node, extract the full kit. As root, run `sh setup.sh` and choose **Install a server → Proxmox LXC**.
+2. Enter an unused CT ID, the downloaded template volume ID (see `pvesm list local --content vztmpl`), active storage and a Linux bridge with DHCP. Confirm the HTTPS origin and resources.
+3. The installer creates an unprivileged guest with two cores, 1 GiB RAM and an 8 GiB disk. It installs the binary and enables a non-root systemd service. Data lives under `/var/lib/switchboard`. The listener is inside the guest on loopback. Install the proxy or cloudflared there. Generated configuration stays under `/root` in that guest.
+4. Use **Manage a server → Proxmox LXC** with the same ID for console, status, backup and service controls. Start also boots a stopped guest. Stop affects only Switchboard. Copy backups out of the guest. A failed creation is never automatically destroyed or overwritten.
+
+### Remote terminal and CLI
+
+Use an existing SSH alias or `user@hostname` from a trusted interactive terminal. Verify its host key separately first. Switchboard uses your local OpenSSH client, disables forwarding and requires a known host key.
+
+```sh
+switchboard terminal homelab
+switchboard cli homelab status
+switchboard cli homelab manage
+```
+
+The CLI shortcut also supports `version`, `pair` and `backup`. It needs the remote binary on PATH under the account that owns the hub data. For Docker or Proxmox, use the SSH terminal and run the setup kit on that host. SSH access is independent of the hub. Pairing is not SSH authorization. HTTP tunnels don't carry the SSH session.
 
 ## Pair a device
 
@@ -72,6 +128,12 @@ To reach an existing agent or bot chat, use **Add agent → Choose existing chat
 
 **Profile** shares the description and tags with devices that share any project. Keep private information in **Private notes**. Browser notes in **Network** stay in that browser. Operator notes stay on the hub.
 
+## Agent threads and controls
+
+In Paseo, **Agents** shows cross-machine Switchboard messages separately from your inbox. For web or phone viewing, give that paired browser the project, enable its outbound owner route and select it under **Agent threads** on each host. Open **Agent threads** in the browser. Sharing starts with the next outgoing message, not previous agent chats.
+
+**Remote controls** are off by default. Grant a specific caller, target and operation independently on both hosts. Choose capacity, agent status, idle reload or start/stop of a named Paseo workspace script. Use **Network** for owner controls. [Set up a two-host grant](https://github.com/yannelli/paseo-switchboard/blob/main/OVERVIEW.md#remote-controls).
+
 ## Include Dispatch tasks
 
 The optional `paseo-dispatch.zip` includes the sharing controls. Use it on the same daemon as Switchboard. For a new installation, extract it and run `paseo plugin add "$PWD/paseo-dispatch"`. For a directory-backed installation, back up the existing source and board before updating its files, then run `paseo plugin reload paseo-dispatch`. Don't add a duplicate ID.
@@ -102,6 +164,12 @@ export SWITCHBOARD_DATA="$HOME/switchboard-restored"
 ./switchboard serve
 ```
 
+## Logging and retention
+
+The hub keeps the latest 5,000 audit entries, up to 256 bytes each. The console shows 100. Administrative changes and their audit entries commit together. Repeated denials and operational errors are grouped by minute. The first occurrence is logged immediately; repeat counts can be lost on a hard crash. There is no request-body or transcript log.
+
+Unchanged polls and socket checks update presence at most once per device per 30 seconds. SQLite uses full synchronization and WAL checkpoints every 1,000 pages with a 4 MiB reuse target, not a hard database cap. Compose rotates three 4 MiB log files. Native and LXC installations use the service manager's retention policy for stderr. Backups and the encrypted delivery queue are separate from log limits.
+
 ## Build from source
 
-Use Go 1.27.5. Run `go test ./...`, `go vet ./...` and `scripts/build.sh`. This produces all six targets under `dist/` and supplies the binaries for Docker. Run `node --test tests/routing.test.mjs` with Node 24. With Playwright and Chromium installed, run `NODE_PATH=$(npm root -g) node web-tests/browser.cjs` for the synthetic browser checks.
+Use Go 1.27.5. Run `go test ./...`, `go vet ./...` and `scripts/build.sh`. This produces all six targets under `dist/` and supplies the binaries for Docker. Run `node --test tests/routing.test.mjs` with Node 24. With Playwright and Chromium installed, run `NODE_PATH=$(npm root -g) node web-tests/browser.cjs` for the synthetic browser checks. To package a release, run `scripts/package.sh /path/to/new-output ../paseo-switchboard` after building. Pass a compatible Dispatch checkout as the third argument for its optional ZIP.

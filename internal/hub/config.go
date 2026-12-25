@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/yannelli/paseo-switchboard-hub/internal/console"
@@ -20,14 +21,30 @@ func Validate(c console.Config) error {
 		return errors.New("use a lowercase hub origin without a path")
 	}
 	bind, port, err := net.SplitHostPort(c.Listen)
-	if err != nil || port == "" {
+	value, portErr := strconv.Atoi(port)
+	if err != nil || portErr != nil || value < 1 || value > 65535 || strconv.Itoa(value) != port {
 		return errors.New("provide the listen address as host:port")
+	}
+	if u.Port() != "" {
+		p, err := strconv.Atoi(u.Port())
+		if err != nil || p < 1 || p > 65535 || strconv.Itoa(p) != u.Port() || (u.Scheme == "https" && p == 443) || (u.Scheme == "http" && p == 80) {
+			return errors.New("use a valid port and omit default ports from the URL")
+		}
+	}
+	if strings.HasSuffix(c.URL, ":") || u.Scheme+"://"+u.Host != c.URL {
+		return errors.New("use a canonical hub origin")
 	}
 	if c.AutoTLS {
 		if u.Scheme != "https" || u.Port() != "" || net.ParseIP(u.Hostname()) != nil || port != "443" {
 			return errors.New("automatic HTTPS needs a domain on port 443")
 		}
-	} else if u.Scheme != "https" {
+	} else if u.Scheme == "https" {
+		ip := net.ParseIP(bind)
+		container := os.Getenv("SWITCHBOARD_CONTAINER") == "1" && c.Listen == ":8787"
+		if !container && bind != "localhost" && !ip.IsLoopback() && !ip.IsPrivate() {
+			return errors.New("bind the HTTP upstream to loopback or a private address")
+		}
+	} else {
 		if u.Scheme != "http" || (!net.ParseIP(bind).IsLoopback() && bind != "localhost") || (!net.ParseIP(u.Hostname()).IsLoopback() && u.Hostname() != "localhost") {
 			return errors.New("use HTTPS outside localhost")
 		}
