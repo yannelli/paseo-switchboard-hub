@@ -18,6 +18,8 @@ import (
 func (h *Hub) Handler(assets fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/{op}", h.api)
+	mux.HandleFunc("POST /api/dispatch", h.dispatchAPI)
+	mux.HandleFunc("POST /dispatch/api/{op}", h.dispatchAPI)
 	mux.HandleFunc("GET /api/watch", h.watch)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		if err := h.db.PingContext(r.Context()); err != nil {

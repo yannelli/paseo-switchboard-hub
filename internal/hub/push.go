@@ -112,6 +112,7 @@ func (s pushStatus) Error() string { return fmt.Sprintf("push service returned %
 
 func (h *Hub) notify(id, msgID string, digest bool) error {
 	var sub *push.Subscription
+	var dispatch bool
 	err := h.transaction(func(tx *sql.Tx) error {
 		if err := checkEnabled(tx); err != nil {
 			return err
@@ -140,6 +141,7 @@ func (h *Hub) notify(id, msgID string, digest bool) error {
 				return denied
 			}
 		}
+		dispatch = d.Dispatch
 		sub = d.Subscription
 		return nil
 	})
@@ -155,7 +157,11 @@ func (h *Hub) notify(id, msgID string, digest bool) error {
 	} else if digest {
 		body = "Your daily summary is ready."
 	}
-	message, err := json.Marshal(map[string]string{"title": "Switchboard", "body": body, "url": "/", "tag": "switchboard"})
+	payload := map[string]string{"title": "Switchboard", "body": body, "url": "/", "tag": "switchboard"}
+	if dispatch {
+		payload = map[string]string{"title": "Dispatch", "body": "New inbox activity.", "url": "/dispatch/", "tag": "dispatch"}
+	}
+	message, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}

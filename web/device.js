@@ -57,6 +57,32 @@ async function channel(privateKey, peer, from, to) {
   }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
 
+// Dispatch has its own authenticated domain. It never produces inbox packets.
+export async function dispatchBox(privateKey, peerKey, version) {
+  const id = await hex(encoder.encode(peerKey));
+  const key = await channel(privateKey, {id, key: peerKey}, 'dispatch-v1', version);
+  const params = (iv, kind) => ({name: 'AES-GCM', iv, additionalData: encoder.encode(kind)});
+  return {
+    id,
+    async seal(kind, value) {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const bytes = encoder.encode(JSON.stringify(value));
+      const cipher = await crypto.subtle.encrypt(params(iv, kind), key, bytes);
+      const packet = new Uint8Array(12 + cipher.byteLength);
+      packet.set(iv);
+      packet.set(new Uint8Array(cipher), 12);
+      let raw = '';
+      for (let i = 0; i < packet.length; i += 32768) raw += String.fromCharCode(...packet.subarray(i, i + 32768));
+      return btoa(raw);
+    },
+    async open(kind, value) {
+      const packet = decode(value);
+      const data = await crypto.subtle.decrypt(params(packet.slice(0, 12), kind), key, packet.slice(12));
+      return JSON.parse(decoder.decode(data));
+    }
+  };
+}
+
 function params(p) {
   const header = [p.id, p.from, p.to, p.project, p.source, p.target, p.kind, p.thread, p.expires];
   return { name: 'AES-GCM', iv: decode(p.iv), additionalData: encoder.encode(JSON.stringify(header)) };
@@ -93,6 +119,8 @@ export function connect(credentials, initialSession = '') {
     for (const reconnect of refresh) reconnect();
   }
   return {
+    dispatch: input => api('dispatch', input),
+    dispatchBox: async (peerKey, version) => dispatchBox(await key, peerKey, version),
     state, manage: command => api('manage', command), publish: profile => api('publish', profile),
     enroll: () => passkey(true), unlock: () => passkey(false),
     async unlockMaster(proof) {

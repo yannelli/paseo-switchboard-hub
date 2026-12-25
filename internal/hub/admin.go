@@ -137,6 +137,7 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 			}
 			return audit(tx, actor+label)
 		case "lock", "unlock":
+			h.dispatch = nil
 			if err := clearMasterSessions(tx); err != nil {
 				return err
 			}
@@ -227,6 +228,13 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 		default:
 			return errors.New("unknown command")
 		}
+		if c.Action == "pause" || c.Action == "revoke" || c.Action == "block" {
+			for host, route := range h.dispatch {
+				if host == d.ID || route.phone == d.ID {
+					delete(h.dispatch, host)
+				}
+			}
+		}
 		if c.Action == "pause" || c.Action == "revoke" {
 			d.UnlockHash = ""
 			if _, err = tx.Exec("DELETE FROM events WHERE (sender=? OR recipient=?) AND (delivered=0 OR ?='revoke')", d.ID, d.ID, c.Action); err != nil {
@@ -277,6 +285,7 @@ func (h *Hub) backup() (string, error) {
 
 func (h *Hub) clean() error {
 	return h.transaction(func(tx *sql.Tx) error {
+		h.expireDispatch()
 		for _, q := range []string{
 			"DELETE FROM invites WHERE expires<=?",
 			"DELETE FROM events WHERE expires<=?",
