@@ -48,10 +48,18 @@ def inspect_project(project: str, kit: Path) -> tuple[str, str, str, str]:
     ip, port = binding['HostIp'], binding['HostPort']
     require(ip in ('127.0.0.1', '0.0.0.0') and port.isdecimal() and 0 < int(port) <= 65535,
             'Expected a locally reachable published port')
-    source = Path(labels['com.docker.compose.project.config_files'])
-    require(source.is_absolute() and source.name == 'compose.yaml' and ',' not in str(source) and
-            all((source.parent / f).is_file() and (source.parent / f).read_bytes() == (kit / f).read_bytes()
-                for f in ('compose.yaml', 'Dockerfile', '.dockerignore')), 'Nonstandard Compose files')
+    source = Path(labels.get('com.docker.compose.project.config_files', ''))
+    guidance = ('Cannot verify the original Compose files. Check the project.config_files label on the '
+                'original Docker host. For a temporary install, recover the verified original release '
+                'files at that path only if you can confirm the stock layout. Otherwise stop for review. '
+                'Do not delete the volume or overwrite custom files.')
+    require(source.is_absolute() and source.name == 'compose.yaml' and ',' not in str(source), guidance)
+    try:
+        for filename in ('compose.yaml', 'Dockerfile', '.dockerignore'):
+            require((source.parent / filename).read_bytes() == (kit / filename).read_bytes(),
+                    'Nonstandard Compose files. Preserve the original project and review its overrides.')
+    except OSError as error:
+        sys.exit(f'{guidance} ({error.strerror})')
     os.environ.update(SWITCHBOARD_BIND=ip, SWITCHBOARD_PORT=port)
     expected = docker('compose', '-p', project, '-f', str(kit / 'compose.yaml'), 'config', '--hash', 'switchboard')
     require(expected == 'switchboard ' + labels['com.docker.compose.config-hash'], 'Custom Compose settings')
@@ -87,7 +95,9 @@ def main(version: str, digest: str, project: str, host: str) -> None:
     os.chdir(kit)
     arch = {'x86_64': 'amd64', 'aarch64': 'arm64'}[platform.machine()]
     binary = str(kit / 'dist' / ('linux-' + arch) / 'switchboard')
-    os.chmod(binary, 0o755)
+    # ZipFile does not restore executable bits. Docker may target a different CPU.
+    for target in ('linux-amd64', 'linux-arm64'):
+        (kit / 'dist' / target / 'switchboard').chmod(0o755)
     require(run(binary, 'version') == version, 'Wrong kit version')
     os.environ.update(SWITCHBOARD_PROJECT=project, COMPOSE_DISABLE_ENV_FILE='1', COMPOSE_REMOVE_ORPHANS='0')
     before = inspect_project(project, kit)

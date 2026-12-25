@@ -88,7 +88,7 @@ def fixture(tool: str, args: list[str]) -> None:
 
 def test(zip_path: Path, digest: str, version: str) -> None:
     assert hashlib.sha256(zip_path.read_bytes()).hexdigest() == digest
-    for case in ('checksum', 'override', 'context', 'remote', 'kit', 'extra', 'mount', 'source', 'custom',
+    for case in ('checksum', 'override', 'context', 'remote', 'kit', 'extra', 'mount', 'source', 'missing', 'custom',
                  'origin', 'incomplete', 'version', 'changed', 'health', 'success'):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
@@ -98,6 +98,8 @@ def test(zip_path: Path, digest: str, version: str) -> None:
                 exe.chmod(0o700)
             for file in ('compose.yaml', 'Dockerfile', '.dockerignore'):
                 (home / file).write_bytes((ROOT / file).read_bytes())
+            if case == 'missing':
+                (home / 'compose.yaml').unlink()
             if case == 'source':
                 (home / 'compose.yaml').write_text('custom')
             (home / 'switchboard-setup.zip').symlink_to(zip_path)
@@ -117,7 +119,12 @@ def test(zip_path: Path, digest: str, version: str) -> None:
             assert (result.returncode == 0) == (case == 'success'), (case, result.stdout, result.stderr)
             upgraded = case in ('version', 'changed', 'health', 'success')
             assert (home / 'updated').exists() == upgraded, (case, result.stderr)
+            if case == 'missing':
+                assert 'recover the verified original release' in result.stderr
             if upgraded:
+                for target in ('linux-arm64', 'linux-amd64'):
+                    exe = next(home.glob(f'switchboard-*/switchboard/dist/{target}/switchboard'))
+                    assert exe.stat().st_mode & 0o777 == 0o755
                 assert next(home.glob('switchboard-*/previous-image.tar')).read_text() == 'image'
                 assert next(home.glob('switchboard-*/backup/hub.db')).read_text() == 'fixture'
             elif case != 'incomplete':
