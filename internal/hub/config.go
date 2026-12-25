@@ -45,7 +45,9 @@ func Validate(c console.Config) error {
 			return errors.New("bind the HTTP upstream to loopback or a private address")
 		}
 	} else {
-		if u.Scheme != "http" || (!net.ParseIP(bind).IsLoopback() && bind != "localhost") || (!net.ParseIP(u.Hostname()).IsLoopback() && u.Hostname() != "localhost") {
+		ip := net.ParseIP(bind)
+		localBind := bind == "localhost" || bind == "" || ip.IsLoopback() || ip.IsUnspecified()
+		if u.Scheme != "http" || !localBind || (!net.ParseIP(u.Hostname()).IsLoopback() && u.Hostname() != "localhost") {
 			return errors.New("use HTTPS outside localhost")
 		}
 	}

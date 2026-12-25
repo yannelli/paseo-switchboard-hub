@@ -12,8 +12,13 @@ func TestConfiguration(t *testing.T) {
 			t.Errorf("accepted %s", v)
 		}
 	}
-	if Validate(console.Config{URL: "http://127.0.0.1:8787", Listen: ":8787"}) == nil {
-		t.Error("public HTTP bind")
+	for _, v := range []string{":8787", "0.0.0.0:8787", "[::]:8787", "127.0.0.1:8787"} {
+		if err := Validate(console.Config{URL: "http://localhost:8787", Listen: v}); err != nil {
+			t.Errorf("local HTTP bind %s: %v", v, err)
+		}
+	}
+	if Validate(console.Config{URL: "http://localhost:8787", Listen: "192.168.1.2:8787"}) == nil {
+		t.Error("non-local HTTP bind")
 	}
 }
 
