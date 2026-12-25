@@ -160,6 +160,10 @@ docker compose exec switchboard switchboard setup
 docker compose exec switchboard switchboard manage
 ```
 
+For a one-line Docker install, upgrade or repair, the wizard keeps the verified build files in a new private `~/.switchboard-tools/compose-<project>-*` directory. Keep the directory named in the container’s `com.docker.compose.project.config_files` label. Extracted kits still build in place; keep those files too.
+
+Before a downloaded update, the wizard checks the original Compose files and settings. If they are missing or customized, stop for review. Don’t guess a path or replace the originals. A failed build can leave either version in use. Keep both source directories and the pre-update data backup until you verify the running version. The source files alone cannot roll back the database.
+
 The image uses the included Linux binary for arm64 or amd64. The wizard asks for the HTTPS origin. Point your HTTPS proxy at `127.0.0.1:8787` on the Docker host. The named volume holds the database and backups. Quitting **manage** leaves the service running. Do not remove the volume when updating.
 
 ### Proxmox LXC

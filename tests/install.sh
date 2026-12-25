@@ -30,6 +30,7 @@ powershell_setup() {
     } else {
         Get-Content -Raw ./setup.ps1 | Invoke-Expression
     }
+    if ($env:SWITCHBOARD_DOWNLOAD_SHA256) { throw "Download marker leaked" }
     Write-Host "Session still open"
   '
 }
@@ -74,6 +75,11 @@ SH
 set -eu
 [ "$#" -eq 2 ]
 [ "$2" = "$(cd "$(dirname "$0")/../.." && pwd -P)" ]
+if [ -f "$2/../switchboard-setup.zip" ]; then
+  [ "$SWITCHBOARD_DOWNLOAD_SHA256" = "$(cut -d' ' -f1 "$FIXTURE/SHA256SUMS")" ]
+else
+  [ -z "${SWITCHBOARD_DOWNLOAD_SHA256:-}" ]
+fi
 IFS= read -r answer
 [ "$answer" = 4 ]
 echo "Fixture: $1"

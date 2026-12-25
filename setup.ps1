@@ -65,8 +65,14 @@
         }
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
-        Start-Switchboard (Join-Path $tmp 'switchboard')
-        if ($LASTEXITCODE -ne 0) { throw "Switchboard $Mode exited with code $LASTEXITCODE." }
+        $previous = $env:SWITCHBOARD_DOWNLOAD_SHA256
+        try {
+            $env:SWITCHBOARD_DOWNLOAD_SHA256 = $entry[0].Substring(0, 64).ToLowerInvariant()
+            Start-Switchboard (Join-Path $tmp 'switchboard')
+            if ($LASTEXITCODE -ne 0) { throw "Switchboard $Mode exited with code $LASTEXITCODE." }
+        } finally {
+            $env:SWITCHBOARD_DOWNLOAD_SHA256 = $previous
+        }
     } finally {
         if ($PSVersionTable.PSVersion.Major -lt 6) {
             [Net.ServicePointManager]::SecurityProtocol = $protocol
