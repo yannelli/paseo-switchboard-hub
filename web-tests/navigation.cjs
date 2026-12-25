@@ -2,7 +2,15 @@ const assert = require('node:assert/strict')
 
 module.exports = async function navigation({page,click,see,shot}) {
   const current = name => page.getByRole('button',{name,exact:true}).and(page.locator('nav [aria-current=true]')).waitFor()
-  const focused = locator => locator.evaluate(node => node === document.activeElement)
+  // Read the live locator and focus in one browser evaluation. Saving a read marker
+  // can replace the row between resolving an element handle and evaluating it.
+  const focused = async locator => await locator.and(page.locator(':focus')).count() === 1
+  async function move(key,row) {
+    await page.keyboard.press(key)
+    assert(await focused(row))
+    await row.and(page.locator('[aria-current=true]:not(.unread)')).waitFor()
+    assert(await focused(row))
+  }
   const gear = page.locator('.masthead').getByRole('button',{name:'Settings'})
   const search = page.getByRole('searchbox',{name:'Search agents'})
   const host = page.getByRole('combobox',{name:'Host'})
@@ -52,9 +60,9 @@ module.exports = async function navigation({page,click,see,shot}) {
       await second.focus()
       await refresh('running')
       assert(await focused(second))
-      await page.keyboard.press('j')
-      assert(await focused(second))
-      await page.keyboard.press('k')
+      await move('j',second)
+      await move('k',page.locator('.row').first())
+      await refresh('running')
       assert(await focused(page.locator('.row').first()))
     }
     await click('Agents')
