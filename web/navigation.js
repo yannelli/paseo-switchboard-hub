@@ -35,7 +35,11 @@ export function navigation(app, searchBox, openSearch, add, navigate, back) {
   }
   function update(view) {
     active = view
-    preferences?.update()
+    if (preferences) {
+      const scroll = preferences.scrollTop
+      preferences.update()
+      preferences.scrollTop = scroll
+    }
     buttons.forEach((node,i) => node.setAttribute('aria-current', String(destinations[i] === view)))
     toggle.hidden = searchBox.hidden = view !== 'Inbox' && view !== 'Threads'
     compose.hidden = view !== 'Inbox'

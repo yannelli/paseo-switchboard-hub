@@ -26,30 +26,47 @@ export function canReply(app, group) {
 }
 export function compose(app, initial, reply) {
   if (app.offline) return notify('Reconnect to send messages.')
-  const choices = destinations(app.cache.state)
+  let choices = destinations(app.cache.state)
   if (!choices.length && !reply) return notify('No writable host projects.')
   const project = select('Project', [...new Set(choices.map(c => c.project))].map(p => [p,p]), initial?.project)
   const recipient = select('Recipient', [])
   const kind = select('Send as', [['message','Message'],['ask','Ask'],['delegate','Delegate']])
   const hint = el('p','muted')
+  const send = button('Send', null, 'primary','Send')
+  const target = el('p','muted')
+  function routeKey({project, peer, endpoint}) {
+    return [project, peer.id, peer.name, stale(peer), endpoint]
+  }
+  function selected() {
+    return recipient.selectedIndex < 0 ? null : choices[recipient.value]
+  }
   function explain() {
-    const {peer, endpoint} = choices[recipient.value]
+    const choice = selected()
+    send.disabled = app.offline || !choice || send.form?.ariaBusy === 'true'
+    if (!choice) {
+      hint.textContent = 'Choose an available recipient.'
+      return
+    }
+    const {peer, endpoint} = choice
     const capabilities = endpoint.capabilities?.length ? `Supports: ${endpoint.capabilities.join(', ')}` : ''
     hint.textContent = [stale(peer) ? 'Host offline or stale' : '', capabilities].filter(Boolean).join(' · ')
   }
-  function routes() {
+  function routes(previous) {
     recipient.replaceChildren()
+    let match = -1
     choices.forEach(({project: scope, endpoint, peer}, index) => {
       if (scope !== project.value) return
       const label = `${endpoint.address}@${peer.name}`
-      recipient.add(new Option(endpoint.title ? `${endpoint.title} · ${label}` : label, index, false,
-        initial?.peer?.id === peer.id && initial.endpoint.address === endpoint.address))
+      recipient.add(new Option(endpoint.title ? `${endpoint.title} · ${label}` : label, index))
+      if (previous?.peer.id === peer.id && previous.endpoint.address === endpoint.address) match = index
     })
+    if (previous !== undefined) recipient.value = String(match)
     explain()
   }
   recipient.onchange = explain
-  project.onchange = routes
-  if (!reply) routes()
+  project.onchange = () => routes()
+  if (!reply) routes(initial?.peer ? initial : undefined)
+  else target.textContent = `${address(reply)} · ${reply.root.project}`
   const title = input({required: true, maxLength: 160, pattern: '.*\\S.*'})
   const text = Object.assign(el('textarea'), {rows: 5, required: true, maxLength: 16000})
   const editor = form(() => app.run(async () => {
@@ -57,6 +74,7 @@ export function compose(app, initial, reply) {
     if (reply && !canReply(app, threads(app.cache,app.marks).find(group => group.key === reply.key))) {
       return notify('This thread no longer accepts replies.')
     }
+    if (!reply && !selected()) return notify('Choose an available recipient.')
     const route = reply ? {to: reply.peer.id, project: reply.root.project, target: reply.alias,
       thread: reply.root.thread, kind: 'reply'} : {to: choices[recipient.value].peer.id,
       project: project.value, target: choices[recipient.value].endpoint.address, kind: kind.value}
@@ -66,9 +84,30 @@ export function compose(app, initial, reply) {
     dialog.close()
     notify('Sent to hub.')
   }, 'Could not send. Check access and connection.'),
-  ...(reply ? [el('p', 'muted', `${address(reply)} · ${reply.root.project}`)] : [
+  ...(reply ? [target] : [
     el('div', 'pair', field('Project', project), field('Send as', kind)), field('Recipient', recipient), hint,
-    field('Subject', title)]), field('Message', text), button('Send', null, 'primary','Send'))
+    field('Subject', title)]), field('Message', text), send)
+  editor.addEventListener('sync', () => {
+    if (reply) {
+      const current = threads(app.cache,app.marks).find(group => group.key === reply.key)
+      if (!current) return dialog.close()
+      const label = `${address(current)} · ${current.root.project}`
+      if (target.textContent !== label) target.textContent = label
+      send.disabled = editor.ariaBusy === 'true' || !canReply(app,current)
+      return
+    }
+    const previous = selected()
+    const scope = project.value
+    const next = destinations(app.cache.state)
+    if (JSON.stringify(next.map(routeKey)) === JSON.stringify(choices.map(routeKey))) return explain()
+    choices = next
+    const projects = [...new Set(choices.map(choice => choice.project))]
+    if (projects.join() !== [...project.options].map(option => option.value).join()) {
+      project.replaceChildren(...projects.map(name => new Option(name, name)))
+      project.value = scope
+    }
+    routes(previous)
+  })
   modal(reply ? 'Reply' : 'Compose', editor)
 }
 
@@ -85,7 +124,7 @@ function dispatchActions(app, group) {
     const answer = action === 'answer'
     const title = answer ? 'Answer' : 'Mark done'
     const note = input({required: true, maxLength: 240, pattern: '.*\\S.*'})
-    modal(title, form(() => app.run(async () => {
+    const editor = form(() => app.run(async () => {
       const current = threads(app.cache,app.marks).find(item => item.key === group.key)
       if (current?.root.id !== root.id || current.latest.id !== latest.id) {
         dialog.close()
@@ -98,7 +137,14 @@ function dispatchActions(app, group) {
       notify('Request sent to source.')
     }, 'Could not send request.'), el('p', '', root.body.title), answer && field('Decision', note),
     el('p', 'muted', answer ? 'Records your answer and returns this to To do.' : `Request completion on ${peer.name}.`),
-    button(answer ? 'Record answer' : title, null, 'primary')))
+    button(answer ? 'Record answer' : title, null, 'primary'))
+    editor.addEventListener('sync', () => {
+      const current = threads(app.cache,app.marks).find(item => item.key === group.key)
+      if (!current) return dialog.close()
+      editor.querySelector('[type=submit]').disabled = editor.ariaBusy === 'true' || app.offline || !writable(app.cache.state, root.project) ||
+        current.peer.projects[root.project] !== 'full' || current.root.id !== root.id || current.latest.id !== latest.id
+    })
+    modal(title, editor)
   }
   return el('div', 'line', group.section === 'Decisions' && button('Answer', () => request('answer'), 'primary','Reply'),
     button('Mark done', () => request('done'), group.section === 'Decisions' ? '' : 'primary', 'Handled'))

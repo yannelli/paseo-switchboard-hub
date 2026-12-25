@@ -6,6 +6,20 @@ const isSnapshot = event => ['decision', 'dispatch'].includes(event.kind)
 const peerId = (state, event) => event.from === state.self.id ? event.to : event.from
 const route = (state, event) => JSON.stringify([peerId(state, event), event.project, event.thread])
 
+// Titles, capabilities and display order do not change which packets can be read.
+export function accessKey({self, peers}) {
+  return JSON.stringify([self.projects, peers.map(peer => [
+    peer.id, peer.projects, peer.endpoints.map(e => [e.project,e.address]).sort()
+  ]).sort()])
+}
+
+export function displayKey({state, events}, offline) {
+  const {self, peers, passkey, masterAvailable, vapid} = state
+  return JSON.stringify([offline, self.name, self.projects, passkey, masterAvailable, vapid,
+    peers.map(({seen, ...peer}) => [peer, stale({...peer, seen}) ? seen : null]),
+    events.map(event => event.id)])
+}
+
 function visibleObservation(self, peers, peer, event) {
   const {from, to, source, target, project, body} = event
   const destination = peers.get(body.ref)

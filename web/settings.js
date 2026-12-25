@@ -24,12 +24,17 @@ export function hosts(app) {
     const panel = section(peer.name,info,
       el('div','bar',presence,button('Fingerprint', () => app.run(async () =>
         modal(peer.name, el('code','',await fingerprint(peer.key)))), 'quiet')),description,projects,save)
+    let previous
     panel.update = current => {
       peer = current
+      const away = app.offline || stale(peer)
+      const key = JSON.stringify([peer.name,peer.kind,peer.platform,peer.tags,peer.description,peer.projects,away,away && age(peer.seen)])
+      if (previous === key) return
+      previous = key
+      panel.querySelector('h2').textContent = peer.name
       info.textContent = [peer.kind === 'host' ? 'Host' : 'Browser', peer.platform, ...(peer.tags || [])].filter(Boolean).join(' · ')
       description.hidden = !peer.description
       description.textContent = peer.description || ''
-      const away = app.offline || stale(peer)
       presence.className = away ? 'warning' : ''
       presence.textContent = away ? `Last seen: ${age(peer.seen)}` : 'Online'
       projects.replaceChildren(...Object.entries(peer.projects).map(([project,access]) =>
@@ -76,7 +81,7 @@ function notifications(app) {
     if (!registration?.active) return notify('Notification service unavailable.')
     const manager = registration.pushManager
     let subscription = await manager.getSubscription()
-    if (on && !subscription) subscription = await manager.subscribe({userVisibleOnly:true, applicationServerKey:vapid})
+    if (on && !subscription) subscription = await manager.subscribe({userVisibleOnly:true, applicationServerKey:app.cache.state.vapid})
     const values = {quietStart:Number(start.value), quietEnd:Number(end.value), timezone, digest:digest.box.checked,
       mutedProjects:[...muted.querySelectorAll(':checked')].map(box => box.value)}
     await app.client.notifications(on ? subscription.toJSON() : null, values)
@@ -128,7 +133,7 @@ export function settings(app) {
   const projects = el('div')
   let access = passkeys(app)
   let alerts = notifications(app)
-  let previous = app.cache.state
+  let previous = app.cache.state, lastDisplay
   const sheet = el('div','sheet',el('h1','','Settings'),
     section(self.name, location.host, synced, key, projects),access,alerts,
     section('Keyboard','Inbox shortcuts',el('p','','/ Search · C Compose · J / K Move · R Reply · Esc Back')),
@@ -138,7 +143,12 @@ export function settings(app) {
     }, 'danger')))
   sheet.update = () => {
     const {state} = app.cache
-    synced.textContent = `Last synced ${stamp(app.cache.synced)}`
+    const time = stamp(app.cache.synced)
+    const display = JSON.stringify([state.self.name,state.self.projects,state.passkey,state.masterAvailable,Boolean(state.vapid),time])
+    if (lastDisplay === display) return
+    lastDisplay = display
+    sheet.querySelector('h2').textContent = state.self.name
+    synced.textContent = `Last synced ${time}`
     projects.replaceChildren(...Object.entries(state.self.projects).map(([name, mode]) =>
       el('div','bar',name,el('span','muted',mode === 'full' ? 'Full access' : 'Read only'))))
     if (previous.passkey !== state.passkey || previous.masterAvailable !== state.masterAvailable) {
@@ -146,7 +156,7 @@ export function settings(app) {
       access.replaceWith(next)
       access = next
     }
-    if (previous.vapid !== state.vapid) {
+    if (Boolean(previous.vapid) !== Boolean(state.vapid)) {
       const next = notifications(app)
       alerts.replaceWith(next)
       alerts = next
