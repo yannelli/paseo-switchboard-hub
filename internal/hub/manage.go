@@ -13,6 +13,7 @@ import (
 type management struct {
 	console.Command
 	Revision int64
+	Nodes    []string
 	token    string
 }
 
@@ -50,14 +51,28 @@ func (h *Hub) manage(r *http.Request) (any, error) {
 		return nil, unauthorized
 	}
 	m.token = token
+	if m.Action == "update-check" || m.Action == "update-install" || m.Action == "update-stop" {
+		return h.scheduleUpdate(&m)
+	}
+	if m.Nodes != nil {
+		return nil, invalid
+	}
 	switch m.Action {
 	case "view":
-		s := console.Dashboard{Devices: []console.Device{}, Audit: []string{}}
+		s := struct {
+			console.Dashboard
+			Updates map[string]updateView
+		}{Dashboard: console.Dashboard{Devices: []console.Device{}, Audit: []string{}}}
 		err := h.transaction(func(tx *sql.Tx) error {
 			if _, err := m.authorize(h, tx); err != nil {
 				return err
 			}
-			return h.snapshot(tx, &s)
+			if err := h.snapshot(tx, &s.Dashboard); err != nil {
+				return err
+			}
+			var err error
+			s.Updates, err = updateViews(tx)
+			return err
 		})
 		return s, err
 	case "approve", "admin", "pair", "master-code", "master-remove", "strict", "lock", "unlock", "pause", "resume", "revoke", "rename", "notes", "grant", "block", "unblock", "backup", "push-test":

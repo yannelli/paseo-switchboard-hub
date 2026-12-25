@@ -98,6 +98,8 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 			actor = d.Name
 			save := d.seenDue
 			switch op {
+			case "update-version", "update-poll":
+				out, err = nodeUpdate(tx, d, op, r)
 			case "state":
 				out, err = h.state(tx, d)
 			case "publish":
