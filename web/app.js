@@ -157,7 +157,9 @@ async function sync() {
   const events = merge(state, old?.events || [], [])
   const cache = {state, events, after: old?.after || 0, ack: old?.ack || [], synced: old?.synced}
   const projects = Object.keys(state.self.projects)
-  const acl = JSON.stringify([state.self.projects, state.peers.map(p => [p.id, p.projects, p.endpoints])])
+  // Titles and presence can change while composing without changing any route.
+  const acl = JSON.stringify([state.self.projects, state.peers.map(p =>
+    [p.id, p.projects, p.endpoints.map(e => [e.project, e.address]).sort()])])
   cache.acl = acl
   if (old?.acl !== acl) cache.after = 0
   else cache.observeSeq = old.observeSeq

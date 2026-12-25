@@ -1,10 +1,12 @@
-import {age, badge, button, dialog, el, field, icon, input, logo, main, mobile, modal, select, stamp, tool} from './ui.js'
+import {age, badge, button, dialog, el, field, icon, input, main, mobile, modal, select, stamp, tool} from './ui.js'
 import {agentThreads, threads, stale} from './model.js'
 import {address, canReply, compose, reader, symbol} from './reader.js'
-import {network, settings} from './settings.js'
+import {hosts} from './settings.js'
+import {navigation} from './navigation.js'
+import {agents} from './agents.js'
 
 const sections = ['Decisions','Work','Threads']
-const agents = 'Agent threads'
+const queueLabel = name => name === 'Threads' ? 'Messages' : name
 
 function participants(group) {
   return group.destination ? `${address(group)} ↔ ${address(group.destination)}` : address(group)
@@ -15,6 +17,7 @@ function queueRow(group, current, open) {
   const {name, label} = symbol(group)
   const node = button('', () => open(group), `row ${section}`)
   node.setAttribute('aria-current', String(group === current))
+  node.value = group.key
   if (unread) node.classList.add('unread')
   const subject = root.body.title
   const preview = section === 'Decisions' ? root.body.text : null
@@ -30,8 +33,8 @@ function queueRow(group, current, open) {
 
 export function workspace(app) {
   let view = 'Inbox', tab = '', project = '', host = '', status = '', selected, visible = [], current, groups
-  let previousSettings, previousDetail, lastScroll = 0
-  const observing = () => view === agents
+  let sheet, previousDetail, lastScroll = 0
+  const observing = () => view === 'Threads'
   const browsing = () => view === 'Inbox' || observing()
   const pane = el('div','pane')
   const rows = el('div','rows')
@@ -49,25 +52,15 @@ export function workspace(app) {
   search.onblur = event => {
     if (!search.value && !searchBox.contains(event.relatedTarget)) header.classList.remove('searching')
   }
-  const add = () => compose(app, project && view === 'Inbox' ? {project} : null)
-  const count = el('span','count')
-  const destinations = ['Inbox',agents,'Network','Settings']
-  const buttons = destinations.map(name => button(name, () => navigate(name), '', name === agents ? 'Bot' : name))
-  buttons[0].ariaLabel = 'Inbox'
-  buttons[0].append(count)
-  const nav = el('nav','',...buttons,button('Compose',add,'primary compact-compose','Plus'))
-  list.prepend(nav)
-  const refresh = tool('Refresh', async () => {
-    refresh.disabled = true
-    try { await app.refresh() } finally { refresh.disabled = false }
-  })
-  const header = el('header','masthead',el('div','brand',logo(),'Switchboard'), refresh,
-    tool('Search',openSearch,'search-toggle'),searchBox,button('Compose',add,'compose','Plus'))
+  const add = () => compose(app, project && view !== 'Hosts' ? {project} : null)
+  const bar = navigation(app,searchBox,openSearch,add,navigate,back)
+  const {header, count} = bar
+  if (history.state?.settings || history.state?.reader) history.replaceState(null,'','/')
   main.className = 'workspace'
   main.replaceChildren(connectivity,header,projects,pane)
 
   function openSearch() {
-    if (!browsing()) navigate('Inbox')
+    if (view === 'Agents') return sheet.querySelector('input').focus()
     if (mobile.matches && selected) {
       if (history.state?.reader) history.replaceState(null,'','/')
       close()
@@ -83,7 +76,11 @@ export function workspace(app) {
   }
   function navigate(name) {
     document.querySelector('#notice').textContent = ''
-    if (observing() !== (name === agents)) {
+    if (bar.inSettings) bar.hideSettings()
+    if (history.state?.settings || history.state?.reader) history.replaceState(null,'','/')
+    if (name !== view) {
+      sheet = null
+      lastScroll = rows.scrollTop = 0
       search.value = ''
       rows.replaceChildren()
       detail.replaceChildren()
@@ -91,21 +88,20 @@ export function workspace(app) {
     }
     view = name
     selected = null
-    previousSettings = null
     update()
     if (observing() && app.cache.observeSeq && !app.offline) app.refresh()
   }
   function reset() {
     selected = null
     lastScroll = rows.scrollTop = 0
-    draw()
+    update()
   }
   function filterDialog() {
     const {peers,self} = app.cache.state
     const device = select('Host', [['','All hosts'],...peers.map(peer => [peer.id,peer.name])], host)
     const scope = select('Project', [['','All projects'],...Object.keys(self.projects).map(p => [p,p])],project)
     const state = select('View', [['','Open'],['Unread','Unread'],['Handled','Handled']], status)
-    const section = select('Queue', [['','All'],...sections.map(name => [name,name])],tab)
+    const section = select('Queue', [['','All'],...sections.map(name => [name,queueLabel(name)])],tab)
     const apply = clear => {
       host = clear ? '' : device.value
       project = clear ? '' : scope.value
@@ -129,17 +125,18 @@ export function workspace(app) {
     }
     selected = group.key
     if (group.unread) app.run(async () => { await app.mark(group,'read'); update() })
-    draw()
+    draw(mobile.matches ? null : selected)
     if (mobile.matches) detail.querySelector('button')?.focus({preventScroll:true})
     else rows.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'})
   }
   function close() {
+    const key = selected
     selected = null
-    draw()
+    draw(key)
     rows.scrollTop = lastScroll
   }
   function back() {
-    if (history.state?.reader) history.back()
+    if (history.state?.reader || history.state?.settings) history.back()
     else close()
   }
   function move(offset) {
@@ -169,10 +166,10 @@ export function workspace(app) {
       node.lastChild.textContent = decisions.get(node.value) || ''
     }
   }
-  function draw() {
+  function draw(focus = rows.contains(document.activeElement) && document.activeElement.value) {
     const query = search.value.trim().toLowerCase()
     const scope = app.cache.state.peers.find(p => p.id === host)?.name
-    const filter = [scope,!observing() && tab,!observing() && status].filter(Boolean).join(' · ')
+    const filter = [scope,!observing() && queueLabel(tab),!observing() && status].filter(Boolean).join(' · ')
     filters.classList.toggle('active',Boolean(filter))
     const matches = groups.filter(group => {
       if (host && group.peer.id !== host && group.destination?.peer.id !== host) return false
@@ -194,12 +191,11 @@ export function workspace(app) {
     const total = el('span','',`${visible.length} ${visible.length === 1 ? 'item' : 'items'}`)
     summary.replaceChildren()
     if (filter || query) summary.append(button(filter || 'Search results',filterDialog,'quiet'), total)
-    const focus = rows.contains(document.activeElement)
     const position = rows.scrollTop
     const items = []
     for (const queue of queues) {
       if (!queue.length) continue
-      items.push(el(items.length ? 'h2' : 'h1','section-title',queue[0].section,el('span','muted',queue.length)),
+      items.push(el(items.length ? 'h2' : 'h1','section-title',queueLabel(queue[0].section),el('span','muted',queue.length)),
         ...queue.map(group => queueRow(group,current,open)))
     }
     if (!visible.length) {
@@ -210,14 +206,16 @@ export function workspace(app) {
     if (!summary.childNodes.length) items.push(el('div','totals',total))
     rows.replaceChildren(...items)
     rows.scrollTop = position
-    if (focus) rows.querySelector('[aria-current=true]')?.focus({preventScroll:true})
+    if (focus) items.find(item => item.value === focus)?.focus({preventScroll:true})
     if (!current) {
       previousDetail = null
       detail.replaceChildren(el('div','empty',icon('Inbox'),el('p','','No conversation selected.')))
       return
     }
     const index = visible.indexOf(current)
-    const key = JSON.stringify([current.key,current.latest.id,current.root.id,current.peer,current.destination,app.offline,
+    const {peer} = current
+    const key = JSON.stringify([current.key,current.latest.id,current.root.id,peer.name,peer.projects,
+      stale(peer) && peer.seen,current.destination?.peer.name,app.offline,
       observing() && current.messages.map(event => event.id),
       app.cache.state.self.projects,current.handled,index,visible.length])
     if (key === previousDetail) return
@@ -247,32 +245,45 @@ export function workspace(app) {
     groups = observing() ? agentThreads(app.cache) : inbox
     connectivity.replaceChildren()
     if (app.offline) connectivity.append(el('span','',`Offline · Last synced ${stamp(synced)}`),button('Retry',app.refresh,'quiet'))
-    buttons.forEach((node,i) => node.setAttribute('aria-current', String(destinations[i] === view)))
+    bar.update(view)
     main.classList.toggle('observing',observing())
     search.ariaLabel = observing() ? 'Search agent threads' : 'Search inbox'
-    projects.hidden = !browsing()
-    header.classList.toggle('outside',!browsing())
+    projects.hidden = view === 'Hosts'
+    filters.hidden = !browsing()
     if (browsing()) {
-      if (!pane.contains(split)) { list.prepend(nav); pane.replaceChildren(split) }
+      if (!pane.contains(split)) pane.replaceChildren(split)
       draw()
     } else {
-      const key = JSON.stringify([view,app.offline,state.passkey,state.self.projects,state.vapid,
-        state.peers.map(({seen,...peer}) => peer)])
-      if (previousSettings !== key) {
-        pane.replaceChildren(nav,view === 'Network' ? network(app) : settings(app))
-        previousSettings = key
-      }
+      header.classList.remove('searching')
+      if (view === 'Agents') drawProjects([])
+      if (!sheet) {
+        sheet = view === 'Agents' ? agents(app,project) : hosts(app)
+        pane.replaceChildren(sheet)
+      } else sheet.update(project)
     }
   }
-  window.onpopstate = () => { if (main.contains(nav) && browsing()) close() }
-  mobile.onchange = () => { if (main.contains(nav)) update() }
+  window.onpopstate = () => {
+    if (!main.contains(header)) return
+    if (history.state?.settings) bar.showSettings()
+    else if (bar.inSettings) bar.hideSettings()
+    else if (browsing()) close()
+  }
+  mobile.onchange = () => { if (main.contains(header)) update() }
   window.onkeydown = event => {
-    if (!main.contains(nav) || dialog.open || event.ctrlKey || event.metaKey || event.altKey) return
+    if (!main.contains(header) || dialog.open || event.ctrlKey || event.metaKey || event.altKey) return
+    if (bar.inSettings) {
+      if (event.key === 'Escape') back()
+      return
+    }
     if (event.target.matches('input,textarea,select')) {
       if (event.key === 'Escape') event.target === search ? closeSearch() : event.target.blur()
       return
     }
     if (event.key === 'c' && !observing()) return add()
+    if (view === 'Agents' && event.key === '/') {
+      event.preventDefault()
+      return openSearch()
+    }
     if (!browsing()) return
     switch (event.key) {
       case '/': openSearch(); break

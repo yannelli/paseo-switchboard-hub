@@ -46,6 +46,7 @@ async function test(browser, dir) {
         assert(original && !original.Passkey)
         await button('Use master passkey').click()
         await page.getByText('Passkey enabled',{exact:true}).waitFor()
+        await button('Back to Inbox').click()
         assert(JSON.parse(hub('status')).Devices.some(d => d.ID === original.ID && d.Passkey))
       } else if (credential) await button('Sign in with passkey').click()
       else {

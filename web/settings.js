@@ -1,17 +1,15 @@
-import {age, button, dialog, el, field, form, input, modal, notify, select, stamp} from './ui.js'
-import {destinations, stale} from './model.js'
-import {compose} from './reader.js'
+import {age, button, dialog, el, field, form, input, keyedRows, modal, notify, select, stamp} from './ui.js'
+import {stale} from './model.js'
 import {fingerprint} from './device.js'
 
 function section(title, description, ...children) {
   return el('section', 'setting', el('div','',el('h2','',title), el('p','muted',description)),
     el('div','panel stack',...children))
 }
-export function network(app) {
-  const {state} = app.cache
-  const list = el('div','sheet',el('h1','','Network'))
-  const routes = destinations(state)
-  for (const peer of state.peers) {
+export function hosts(app) {
+  const empty = el('p','empty','No shared projects with other devices.')
+  const list = el('div','sheet',el('h1','','Hosts'),empty)
+  function device(peer) {
     const notes = Object.assign(el('textarea'), {rows: 2, maxLength: 4000, value: app.notes.get(peer.id) || ''})
     const save = form(() => app.run(async () => {
       if (notes.value.trim()) app.notes.set(peer.id, notes.value)
@@ -19,21 +17,33 @@ export function network(app) {
       await app.persist({notes: app.notes})
       notify('Saved on this device.')
     }), field('Personal notes · This device only', notes), button('Save notes'))
-    const info = [peer.kind === 'host' ? 'Host' : 'Browser', peer.platform, ...(peer.tags || [])].filter(Boolean)
-    list.append(section(peer.name, info.join(' · '),
-      el('div','bar',el('span', stale(peer) ? 'warning' : '', stale(peer) ? `Last seen: ${age(peer.seen)}` : 'Online'),
-        button('Fingerprint', () => app.run(async () => modal(peer.name, el('code','',await fingerprint(peer.key)))), 'quiet')),
-      peer.description && el('p','body',peer.description),
-      ...Object.entries(peer.projects).map(([project, access]) => el('div','project',
-        el('div','bar', project, el('span','muted', access === 'full' ? 'Full access' : 'Read only')),
-        ...(peer.endpoints || []).filter(endpoint => endpoint.project === project).map(endpoint => {
-          const route = routes.find(r => r.peer.id === peer.id && r.project === project && r.endpoint.address === endpoint.address)
-          return el('div','bar', el('div','', el('span','', `${endpoint.address}@${peer.name}`),
-            el('p','muted',[endpoint.title,...(endpoint.capabilities || [])].filter(Boolean).join(' · '))),
-          route && !app.offline && button('Compose', () => compose(app, route)))
-        }))), save))
+    const info = el('span')
+    const presence = el('span')
+    const description = el('p','body')
+    const projects = el('div')
+    const panel = section(peer.name,info,
+      el('div','bar',presence,button('Fingerprint', () => app.run(async () =>
+        modal(peer.name, el('code','',await fingerprint(peer.key)))), 'quiet')),description,projects,save)
+    panel.update = current => {
+      peer = current
+      info.textContent = [peer.kind === 'host' ? 'Host' : 'Browser', peer.platform, ...(peer.tags || [])].filter(Boolean).join(' · ')
+      description.hidden = !peer.description
+      description.textContent = peer.description || ''
+      const away = app.offline || stale(peer)
+      presence.className = away ? 'warning' : ''
+      presence.textContent = away ? `Last seen: ${age(peer.seen)}` : 'Online'
+      projects.replaceChildren(...Object.entries(peer.projects).map(([project,access]) =>
+        el('div','bar project',project,el('span','muted',access === 'full' ? 'Full access' : 'Read only'))))
+    }
+    return panel
   }
-  if (!state.peers.length) list.append(el('p','empty','No shared projects with other devices.'))
+  const devices = keyedRows(list,peer => peer.id,device)
+  list.update = () => {
+    const {peers} = app.cache.state
+    devices(peers)
+    empty.hidden = peers.length > 0
+  }
+  list.update()
   return list
 }
 function toggle(title, checked) {
@@ -41,7 +51,7 @@ function toggle(title, checked) {
   return {box, row: el('label','bar check',title,box)}
 }
 function notifications(app) {
-  const {vapid, self} = app.cache.state
+  const {vapid} = app.cache.state
   const supported = 'PushManager' in window && 'serviceWorker' in navigator && 'Notification' in window && vapid
   if (!supported) return section('Notifications', 'Off', el('p','', !vapid ? 'Push is not configured on the hub.' :
     'Push is unavailable here. On iPhone, open Switchboard from the Home Screen.'))
@@ -51,7 +61,12 @@ function notifications(app) {
   const hours = Array.from({length:24}, (_,i) => [i, `${String(i).padStart(2,'0')}:00`])
   const start = select('Quiet from', hours, prefs.quietStart)
   const end = select('Until', hours, prefs.quietEnd)
-  const muted = Object.keys(self.projects).map(project => ({project, ...toggle(project, prefs.mutedProjects?.includes(project))}))
+  const muted = el('details','',el('summary','','Mute projects'))
+  const projects = keyedRows(muted,project => project,project => {
+    const {box,row} = toggle(project,prefs.mutedProjects?.includes(project))
+    box.value = project
+    return row
+  })
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const editor = form(() => app.run(async () => {
     if (app.offline) return notify('Reconnect to save preferences.')
@@ -63,7 +78,7 @@ function notifications(app) {
     let subscription = await manager.getSubscription()
     if (on && !subscription) subscription = await manager.subscribe({userVisibleOnly:true, applicationServerKey:vapid})
     const values = {quietStart:Number(start.value), quietEnd:Number(end.value), timezone, digest:digest.box.checked,
-      mutedProjects:muted.filter(m => m.box.checked).map(m => m.project)}
+      mutedProjects:[...muted.querySelectorAll(':checked')].map(box => box.value)}
     await app.client.notifications(on ? subscription.toJSON() : null, values)
     if (!on && subscription) await subscription.unsubscribe()
     app.prefs = {...values, enabled:on}
@@ -71,13 +86,19 @@ function notifications(app) {
     notify('Preferences saved.')
   }, 'Could not update notifications.'), enabled.row, digest.row,
   el('div','pair',field('Quiet from',start),field('Until',end)),el('p','muted',`${timezone} · Equal times disable quiet hours.`),
-  muted.length > 0 && el('details','',el('summary','','Mute projects'),...muted.map(m => m.row)), button('Save preferences', null, 'primary'))
-  return section('Notifications', 'Only generic inbox alerts appear on the lock screen.', editor)
+  muted, button('Save preferences', null, 'primary'))
+  const panel = section('Notifications', 'Only generic inbox alerts appear on the lock screen.', editor)
+  panel.update = () => {
+    const names = Object.keys(app.cache.state.self.projects)
+    projects(names)
+    muted.hidden = !names.length
+  }
+  return panel
 }
 
-export function settings(app) {
-  const {state, synced} = app.cache
-  const {self, passkey} = state
+function passkeys(app) {
+  const {state} = app.cache
+  const {passkey} = state
   const enroll = button('Add passkey', () => app.run(async () => {
     if (app.offline) return notify('Reconnect to add a passkey.')
     await app.client.enroll()
@@ -85,12 +106,7 @@ export function settings(app) {
     await app.refresh()
     notify('Passkey added.')
   }, 'Could not add passkey. Check browser support.'))
-  const key = el('code')
-  app.run(async () => { key.textContent = await fingerprint(self.key) })
-  return el('div','sheet',el('h1','','Settings'),
-    section(self.name, location.host, el('p','',`Last synced ${stamp(synced)}`), key,
-      ...Object.entries(self.projects).map(([name, access]) => el('div','bar',name,el('span','muted',access === 'full' ? 'Full access' : 'Read only')))),
-    section('Passkey', 'Unlock on each launch. An internet connection is required.',
+  return section('Passkey', 'Unlock on each launch. An internet connection is required.',
       passkey ? el('p','','Passkey enabled') : enroll,
       state.masterAvailable ? !passkey && button('Use master passkey', () =>
         app.run(() => app.protect(), 'Could not enable the master passkey.')) :
@@ -101,10 +117,43 @@ export function settings(app) {
             await app.protect(code)
             notify('Master passkey saved.')
           }, 'Check the setup code and your passkey settings.')
-        })), notifications(app),
+        }))
+}
+
+export function settings(app) {
+  const {self} = app.cache.state
+  const key = el('code')
+  app.run(async () => { key.textContent = await fingerprint(self.key) })
+  const synced = el('p')
+  const projects = el('div')
+  let access = passkeys(app)
+  let alerts = notifications(app)
+  let previous = app.cache.state
+  const sheet = el('div','sheet',el('h1','','Settings'),
+    section(self.name, location.host, synced, key, projects),access,alerts,
     section('Keyboard','Inbox shortcuts',el('p','','/ Search · C Compose · J / K Move · R Reply · Esc Back')),
     section('Local data','Remove this pairing, notes and offline history.',button('Forget device', () => {
       modal('Forget this device?', el('p','','You will need a new code to pair again.'),
         button('Forget device', () => app.run(async () => { dialog.close(); await app.forget() }), 'danger'))
     }, 'danger')))
+  sheet.update = () => {
+    const {state} = app.cache
+    synced.textContent = `Last synced ${stamp(app.cache.synced)}`
+    projects.replaceChildren(...Object.entries(state.self.projects).map(([name, mode]) =>
+      el('div','bar',name,el('span','muted',mode === 'full' ? 'Full access' : 'Read only'))))
+    if (previous.passkey !== state.passkey || previous.masterAvailable !== state.masterAvailable) {
+      const next = passkeys(app)
+      access.replaceWith(next)
+      access = next
+    }
+    if (previous.vapid !== state.vapid) {
+      const next = notifications(app)
+      alerts.replaceWith(next)
+      alerts = next
+    }
+    alerts.update?.()
+    previous = state
+  }
+  sheet.update()
+  return sheet
 }
