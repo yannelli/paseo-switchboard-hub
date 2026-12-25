@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/yannelli/paseo-switchboard-hub/internal/hub"
 )
 
 func toolsDir() (string, error) {
@@ -52,9 +54,20 @@ func copyBinary(src, dst string) error {
 
 func (w *wizard) native(manage bool) error {
 	if manage {
-		action, err := w.action("serve", "setup", "update", "pair-admin")
+		action, err := w.action("serve", "setup", "update", "pair-admin", "start", "stop", "master-code")
 		if err != nil {
 			return err
+		}
+		if action == "start" {
+			dir, err := toolsDir()
+			if err != nil {
+				return err
+			}
+			dst, _, err := nativePaths(dir)
+			if err != nil {
+				return err
+			}
+			return w.exec(dst, action)
 		}
 		if action == "update" {
 			return w.upgradeNative()
@@ -65,19 +78,11 @@ func (w *wizard) native(manage bool) error {
 	if err != nil {
 		return err
 	}
-	bin := filepath.Join(tools, "bin")
-	dst := filepath.Join(bin, "switchboard")
-	if runtime.GOOS == "windows" {
-		dst += ".exe"
+	dst, data, err := nativePaths(tools)
+	if err != nil {
+		return err
 	}
-	data := os.Getenv("SWITCHBOARD_DATA")
-	if data == "" {
-		base, err := os.UserConfigDir()
-		if err != nil {
-			return err
-		}
-		data = filepath.Join(base, "switchboard")
-	}
+	bin := filepath.Dir(dst)
 	_, err = os.Lstat(filepath.Join(data, "config.json"))
 	setup := errors.Is(err, fs.ErrNotExist)
 	if err != nil && !setup {
@@ -101,14 +106,28 @@ func (w *wizard) native(manage bool) error {
 	}
 	if setup {
 		if err = w.exec(dst, "setup"); err != nil {
+			if _, e := os.Stat(filepath.Join(data, "config.json")); os.IsNotExist(e) {
+				return errors.Join(err, os.Remove(dst))
+			}
 			return err
 		}
 	}
-	fmt.Fprintf(w.out, "Run %s to start the server and console. Quitting stops the server.\n", dst)
+	if w.both {
+		cfg, err := hub.ReadConfig(data)
+		if err != nil {
+			return err
+		}
+		if err = w.exec(dst, "start"); err != nil {
+			return err
+		}
+		w.originURL = cfg.URL
+		return nil
+	}
+	fmt.Fprintf(w.out, "Run %s start for background service or %s for the console.\n", dst, dst)
 	if ok, err := w.confirm("Run now?"); err != nil || !ok {
 		return err
 	}
-	return w.exec(dst)
+	return w.exec(dst, "start")
 }
 
 func (w *wizard) plugin(upgrade bool) error {
@@ -122,9 +141,14 @@ func (w *wizard) plugin(upgrade bool) error {
 	if upgrade {
 		fmt.Fprintln(w.out, "Upgrade the wizard installation in place and reload it. Pairings stay intact.")
 	}
-	answer, err := w.ask("Type TRUST to continue", "")
-	if err != nil || answer != "TRUST" {
-		return err
+	if os.Getenv("PASEO_HOST") != "" {
+		return errors.New("use the local Paseo daemon")
+	}
+	if w.mode == "" {
+		answer, err := w.ask("Type TRUST to continue", "")
+		if err != nil || answer != "TRUST" {
+			return err
+		}
 	}
 	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -153,7 +177,10 @@ func (w *wizard) plugin(upgrade bool) error {
 		return err
 	}
 	if upgrade {
-		return w.upgradePlugin(src, dst)
+		if err = w.upgradePlugin(src, dst); err != nil {
+			return err
+		}
+		return w.remember("plugin-installed", pluginID)
 	}
 	if err = os.Mkdir(dst, 0700); err != nil {
 		return fmt.Errorf("need a new plugin directory: %w", err)
@@ -167,6 +194,8 @@ func (w *wizard) plugin(upgrade bool) error {
 	if err = w.exec("paseo", "plugin", "ls", id); err != nil {
 		return err
 	}
-	fmt.Fprintln(w.out, "Check for running, then open Switchboard in Paseo to pair. Use the admin code from setup for the first host.")
-	return nil
+	if err = w.remember("plugin-installed", pluginID); err != nil {
+		return err
+	}
+	return w.pairPlugin()
 }

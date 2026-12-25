@@ -114,6 +114,15 @@ func (w *wizard) lxc(manage bool) error {
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return fmt.Errorf("expected a bundled Linux binary at %s", binary)
 	}
+	input, err := w.ask("Guest listen IP:port", guestListen)
+	if err != nil {
+		return err
+	}
+	bind, port, err := composeListen(input)
+	if err != nil {
+		return err
+	}
+	listen := bind + ":" + port
 	origin, err := w.origin(guestUpstream)
 	if err != nil {
 		return err
@@ -122,7 +131,7 @@ func (w *wizard) lxc(manage bool) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(w.out, "New unprivileged Debian CT %s: %s\n2 cores, 1024 MiB RAM, 8 GiB on %s, DHCP on %s, start on boot.\n%s → %s inside the guest.\n", id, template, storage, bridge, origin, guestUpstream)
+	fmt.Fprintf(w.out, "New unprivileged Debian CT %s: %s\n2 cores, 1024 MiB RAM, 8 GiB on %s, DHCP on %s, start on boot.\n%s → %s inside the guest.\n", id, template, storage, bridge, origin, listen)
 	if ok, err := w.confirm("Create CT " + id + " and enable Switchboard?"); err != nil || !ok {
 		return err
 	}
@@ -134,10 +143,11 @@ func (w *wizard) lxc(manage bool) error {
 	if err = g.verify(); err != nil {
 		return err
 	}
-	if err = g.deploy(binary, origin, access); err != nil {
+	if err = g.deploy(binary, origin, access, listen); err != nil {
 		return fmt.Errorf("CT %s was created; inspect it before retrying: %w", id, err)
 	}
-	return nil
+	w.originURL = origin
+	return w.remember("proxmox", id)
 }
 
 func hasRow(table, name, kind string) bool {

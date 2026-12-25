@@ -11,7 +11,7 @@ import (
 )
 
 func TestUpgradeNative(t *testing.T) {
-	f := testWizard(t, "2", "1", "6", "y")
+	f := testWizard(t, "7", "1", "6", "y")
 	dst := filepath.Join(f.home, ".switchboard-tools", "bin", "switchboard")
 	if runtime.GOOS == "windows" {
 		dst += ".exe"
@@ -55,6 +55,45 @@ func TestUpgradePlugin(t *testing.T) {
 		body, err := os.ReadFile(path)
 		if err != nil || result == "ok" && string(body) != "new" || result != "ok" && string(body) != "old" {
 			t.Fatal(result, err, string(body))
+		}
+	}
+}
+
+func TestRepairPluginDirectory(t *testing.T) {
+	for _, installed := range []bool{false, true} {
+		f := testWizard(t, "9")
+		for _, key := range []string{"PASEO_HOST", "SWITCHBOARD_PROJECT", "SWITCHBOARD_CT", "PATH"} {
+			t.Setenv(key, "")
+		}
+		t.Setenv("PASEO_HOME", filepath.Join(f.home, "other"))
+		writeFile(t, filepath.Join(os.Getenv("PASEO_HOME"), "plugin-data", pluginID, "host.json"), "unrelated")
+		writeFile(t, filepath.Join(f.root, pluginID, "paseo-plugin.json"), `{"id":"paseo-switchboard"}`)
+		if installed {
+			if err := f.remember("plugin-installed", pluginID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		dst := filepath.Join(f.home, ".switchboard-tools", pluginID)
+		f.respond = func(c *exec.Cmd) (string, error) {
+			if c.Args[2] == "ls" {
+				return `[{"id":"paseo-switchboard","enabled":true,"status":"error","path":"` + strings.ReplaceAll(dst, `\`, `\\`) + `"}]`, nil
+			}
+			return "", nil
+		}
+		err := f.start()
+		if !installed {
+			if err == nil || !strings.Contains(err.Error(), "no installation found") {
+				t.Fatal(err)
+			}
+			f.expect(t)
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.expect(t, "paseo plugin ls --json", "paseo plugin reload paseo-switchboard")
+		if _, err := os.Stat(filepath.Join(dst, "paseo-plugin.json")); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

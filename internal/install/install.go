@@ -16,14 +16,16 @@ import (
 )
 
 type wizard struct {
-	root, exe string
-	in        io.Reader
-	out       io.Writer
-	run       func(*exec.Cmd) error
-	checkPort func(string) error
+	root, exe       string
+	in              io.Reader
+	out             io.Writer
+	run             func(*exec.Cmd) error
+	checkPort       func(string) error
+	mode, originURL string
+	both            bool
 }
 
-func Run(root string) error {
+func Launch(root, action string) error {
 	if !filepath.IsAbs(root) {
 		return errors.New("provide the absolute path to the extracted Switchboard kit")
 	}
@@ -32,17 +34,25 @@ func Run(root string) error {
 		return err
 	}
 	w := wizard{root: root, exe: exe, in: os.Stdin, out: os.Stdout, run: (*exec.Cmd).Run, checkPort: checkPort}
+	if action != "install" {
+		w.mode = action
+		return w.maintain()
+	}
 	return w.start()
 }
 
 func (w *wizard) start() error {
 	role, err := w.ask(`Switchboard
-  1  Install a server
-  2  Manage a server
-  3  Install the Paseo plugin
+  1  Switchboard Hub server
+  2  Switchboard plugin for Paseo
+  3  Both (server + plugin)
+
   4  Browser, iOS and macOS
   5  Owner SSH terminal
   6  Upgrade the Paseo plugin
+  7  Manage a server
+  8  Upgrade this installation
+  9  Repair this installation
   0  Exit
 Choose a role`, "")
 	if err != nil {
@@ -51,26 +61,37 @@ Choose a role`, "")
 	switch role {
 	case "0":
 		return nil
-	case "1", "2":
-		kind, err := w.ask("1  Native\n2  Docker Compose\n3  Proxmox LXC\nServer type", "")
+	case "8", "9":
+		w.mode = map[string]string{"8": "upgrade", "9": "repair"}[role]
+		return w.maintain()
+	case "1", "3", "7":
+		w.both = role == "3"
+		manage := role == "7"
+		kind, err := w.ask("1  Native\n2  Docker Compose\n3  Proxmox LXC\nServer type", "1")
 		if err != nil {
 			return err
 		}
 		switch kind {
 		case "1":
-			return w.native(role == "2")
+			err = w.native(manage)
 		case "2":
-			return w.compose(role == "2")
+			err = w.compose(manage)
 		case "3":
-			return w.proxmox(role == "2")
+			err = w.proxmox(manage)
+		default:
+			return errors.New("choose a listed server type")
 		}
-	case "3", "6":
+		if err == nil && w.both && w.originURL != "" {
+			return w.plugin(false)
+		}
+		return err
+	case "2", "6":
 		return w.plugin(role == "6")
 	case "4":
 		fmt.Fprintln(w.out, `Open the hub's HTTPS URL in your browser. No local server is needed.
 iPhone or iPad: In Safari choose Share → Add to Home Screen.
 macOS Sonoma or later: In Safari choose File → Add to Dock.
-Launch the installed app before pairing. Each browser or app pairs separately.
+Launch the installed app before pairing. Sign in with your master passkey or pair with a code.
 In Paseo, open Network → Manage hub → Pair device. Scan or enter the code.
 Allow all connects immediately. In strict mode, match fingerprints and approve in Paseo.`)
 		return nil

@@ -64,6 +64,9 @@ func run() (resultErr error) {
 		fmt.Println(`Switchboard • private inbox
   switchboard                  Start setup or open the console
   switchboard install [KIT]    Guided installation and management
+  switchboard upgrade [KIT]    Update installed components
+  switchboard repair [KIT]     Repair installed components
+  switchboard start|stop       Manage the background hub
   switchboard edge [URL HTTP]  Prepare Cloudflare, Caddy or nginx
   switchboard tunnel FILE      Run cloudflared with a private token file
   switchboard terminal [HOST]  Open your SSH terminal
@@ -74,6 +77,8 @@ func run() (resultErr error) {
   switchboard status           Print local device IDs and access
   switchboard pair             Create a five-minute pairing code
   switchboard pair-admin       Pair a trusted Paseo administrator
+  switchboard master-code      Set up a synced browser passkey
+  switchboard master-remove    Revoke the master passkey and its browsers
   switchboard admin ID on|off  Change a paired host's admin role
   switchboard strict on|off    Require approvals and explicit grants
   switchboard approve ID       Verify the fingerprint first
@@ -91,7 +96,7 @@ Access defaults to Allow all. Add --strict for approvals and explicit grants.`)
 	case "version", "--version":
 		fmt.Println(hub.Version)
 		return nil
-	case "install":
+	case "install", "upgrade", "repair":
 		root := "."
 		if len(args) > 1 {
 			return errors.New("enter the extracted kit directory")
@@ -103,7 +108,9 @@ Access defaults to Allow all. Add --strict for approvals and explicit grants.`)
 		if err != nil {
 			return err
 		}
-		return install.Run(root)
+		return install.Launch(root, action)
+	case "start", "stop":
+		return background(action, dir)
 	case "terminal", "cli":
 		return terminal(action, args)
 	case "tunnel":
@@ -119,7 +126,7 @@ Access defaults to Allow all. Add --strict for approvals and explicit grants.`)
 		if err != nil {
 			return err
 		}
-		return edge.Run(cfg.URL, "http://"+cfg.Listen, false)
+		return edge.Run(cfg.URL, cfg.Upstream(), false)
 	case "restore":
 		if len(args) != 1 {
 			return errors.New("pass a backup directory")
@@ -161,7 +168,7 @@ Access defaults to Allow all. Add --strict for approvals and explicit grants.`)
 			}
 			if len(args) == 0 && !cfg.AutoTLS && strings.HasPrefix(cfg.URL, "https://") && os.Getenv("SWITCHBOARD_CONTAINER") != "1" {
 				if cfg.Cloudflare || (!strings.Contains(strings.TrimPrefix(cfg.URL, "https://"), ":") && net.ParseIP(strings.TrimPrefix(cfg.URL, "https://")) == nil) {
-					if err = edge.Run(cfg.URL, "http://"+cfg.Listen, cfg.Cloudflare); err != nil {
+					if err = edge.Run(cfg.URL, cfg.Upstream(), cfg.Cloudflare); err != nil {
 						return err
 					}
 				}
@@ -210,7 +217,7 @@ Access defaults to Allow all. Add --strict for approvals and explicit grants.`)
 		return err
 	case "manage":
 		return console.Manage(h)
-	case "", "serve":
+	case "", "serve", "managed":
 		return serve(h, cfg, dir, action == "")
 	case "status":
 		s, err := h.Snapshot()
@@ -255,6 +262,15 @@ func serve(h *hub.Hub, c console.Config, dir string, interactive bool) error {
 		return err
 	}
 	defer ln.Close()
+	var stop <-chan struct{}
+	if len(os.Args) == 2 && os.Args[1] == "managed" {
+		var cleanup func()
+		stop, cleanup, err = manageLifetime(dir)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+	}
 	server := &http.Server{ErrorLog: h.HTTPErrorLog(), Handler: h.Handler(assets), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 75 * time.Second, MaxHeaderBytes: 16384}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -279,10 +295,11 @@ func serve(h *hub.Hub, c console.Config, dir string, interactive bool) error {
 	select {
 	case err = <-done:
 	case <-ctx.Done():
+	case <-stop:
 	}
-	stop, finish := context.WithTimeout(context.Background(), 5*time.Second)
+	shutdown, finish := context.WithTimeout(context.Background(), 5*time.Second)
 	defer finish()
-	if e := server.Shutdown(stop); e != nil {
+	if e := server.Shutdown(shutdown); e != nil {
 		return e
 	}
 	return err

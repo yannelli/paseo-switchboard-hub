@@ -50,7 +50,7 @@ func TestProxmoxHostGate(t *testing.T) {
 }
 
 func TestDeployGuest(t *testing.T) {
-	f := testWizard(t, "105", template, "", "", origin, "2", "y")
+	f := testWizard(t, "105", template, "", "", "", origin, "2", "y")
 	var pushed string
 	f.respond = func(c *exec.Cmd) (string, error) {
 		if c.Args[0] == "pct" && c.Args[1] == "push" && c.Args[4] == guestUnit {
@@ -98,7 +98,7 @@ func TestRefuseGuestCreation(t *testing.T) {
 		{"105", strings.Replace(template, "13.1", "13.2", 1)},
 		{"105", template, "local-zfs"}, {"105", template, "local-lvm:20"},
 		{"105", template, "", "vmbr0,tag=2"}, {"105", template, "", "vmbr1"},
-		{"105", template, "", "", "https://hub.example.com/evil"},
+		{"105", template, "", "", "", "https://hub.example.com/evil"},
 	} {
 		f := testWizard(t, args...)
 		f.respond = mockPVE
@@ -106,7 +106,7 @@ func TestRefuseGuestCreation(t *testing.T) {
 			t.Errorf("accepted %q; err=%v commands=%q", args, err, f.calls)
 		}
 	}
-	f := testWizard(t, "105", template, "", "", origin, "", "n")
+	f := testWizard(t, "105", template, "", "", "", origin, "", "n")
 	f.respond = mockPVE
 	if err := f.lxc(false); err != nil || strings.Contains(strings.Join(f.calls, "\n"), "pct create") {
 		t.Fatalf("canceled creation: err=%v commands=%q", err, f.calls)
@@ -114,7 +114,7 @@ func TestRefuseGuestCreation(t *testing.T) {
 }
 
 func TestGuestCreationRace(t *testing.T) {
-	f := testWizard(t, "105", template, "", "", origin, "", "yes")
+	f := testWizard(t, "105", template, "", "", "", origin, "", "yes")
 	taken := errors.New("CT exists")
 	f.respond = func(c *exec.Cmd) (string, error) {
 		if slices.Contains(c.Args, "create") {

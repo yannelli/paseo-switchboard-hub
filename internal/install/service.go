@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yannelli/paseo-switchboard-hub/internal/console"
 )
 
 const (
@@ -43,7 +45,7 @@ func (g guest) switchboard(args ...string) error {
 	return g.inside(append(base, args...)...)
 }
 
-func (g guest) deploy(binary, origin, access string) error {
+func (g guest) deploy(binary, origin, access, listen string) error {
 	dir, err := os.MkdirTemp("", "switchboard-service-")
 	if err != nil {
 		return err
@@ -70,7 +72,7 @@ func (g guest) deploy(binary, origin, access string) error {
 	if err = g.exec("pct", "push", g.id, service, guestUnit, "--perms", "0644"); err != nil {
 		return err
 	}
-	if err = g.switchboard("setup", "--url", origin, "--listen", guestListen, access); err != nil {
+	if err = g.switchboard("setup", "--url", origin, "--listen", listen, access); err != nil {
 		return err
 	}
 	if err = g.inside("systemctl", "daemon-reload"); err != nil {
@@ -83,7 +85,7 @@ func (g guest) deploy(binary, origin, access string) error {
 		return err
 	}
 	fmt.Fprintf(g.out, "Run the proxy or tunnel inside CT %s. Generated files stay under /root in that guest.\n", g.id)
-	return g.inside("env", "--chdir=/root", "HOME=/root", guestBinary, "edge", origin, guestUpstream)
+	return g.inside("env", "--chdir=/root", "HOME=/root", guestBinary, "edge", origin, (console.Config{Listen: listen}).Upstream())
 }
 
 func (g guest) manage() error {
@@ -95,9 +97,12 @@ func (g guest) manage() error {
 		return err
 	}
 	fmt.Fprintf(g.out, "CT %s %s\nActions apply to the Switchboard service. Start also boots a stopped guest.\n", g.id, state)
-	action, err := g.action("start", "stop", "restart", "update", "pair-admin")
-	if err != nil {
-		return err
+	action := "update"
+	if g.mode == "" {
+		action, err = g.action("start", "stop", "restart", "update", "pair-admin")
+		if err != nil {
+			return err
+		}
 	}
 	switch state {
 	case "status: stopped":

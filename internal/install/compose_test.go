@@ -65,7 +65,7 @@ func TestComposeInstall(t *testing.T) {
 }
 
 func TestComposeRefusals(t *testing.T) {
-	for _, args := range [][]string{{"--project-name"}, {"a;test"}, {"", "65536", origin}, {"", "0", origin}, {"", "", "http://hub.example.com"}, {"", "", "https://hub.example.com;whoami"}} {
+	for _, args := range [][]string{{"--project-name"}, {"a;test"}, {"", "65536", origin}, {"", "0", origin}, {"", "192.168.1.5:8787", "", "", "y"}, {"", "", "http://hub.example.com"}, {"", "", "https://hub.example.com;whoami"}} {
 		f := testWizard(t, append([]string{"1", "2"}, args...)...)
 		if err := f.start(); err == nil {
 			t.Errorf("accepted %q", args)
@@ -117,7 +117,7 @@ func TestComposeManagement(t *testing.T) {
 		{"7", "yes", "up -d --build switchboard"},
 	} {
 		t.Run(test.action+test.confirm, func(t *testing.T) {
-			f := testWizard(t, "2", "2", "desk", test.action, test.confirm)
+			f := testWizard(t, "7", "2", "desk", test.action, test.confirm)
 			f.respond = func(c *exec.Cmd) (string, error) {
 				switch c.Args[1] {
 				case "context":
@@ -146,7 +146,7 @@ func TestComposeManagement(t *testing.T) {
 }
 
 func TestComposeRejectsUnrelatedProject(t *testing.T) {
-	f := testWizard(t, "2", "2", "desk", "5")
+	f := testWizard(t, "7", "2", "desk", "5")
 	f.respond = func(c *exec.Cmd) (string, error) {
 		if c.Args[1] == "context" {
 			return localSocket, nil

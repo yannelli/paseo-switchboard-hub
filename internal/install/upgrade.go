@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
+	"strings"
 )
 
 const upgradeNotice = "Pre-0.3 installations switch to Allow all. Existing pairings and messages stay in place."
@@ -16,21 +16,24 @@ func (w *wizard) upgradeNative() error {
 	if err != nil {
 		return err
 	}
-	bin := filepath.Join(dir, "bin")
-	dst := filepath.Join(bin, "switchboard")
-	if runtime.GOOS == "windows" {
-		dst += ".exe"
-	}
-	info, err := os.Lstat(dst)
+	dst, data, err := nativePaths(dir)
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
+	bin := filepath.Dir(dst)
+	info, err := os.Lstat(dst)
+	missing := os.IsNotExist(err) && w.mode != ""
+	if err != nil && !missing {
+		return err
+	}
+	if !missing && !info.Mode().IsRegular() {
 		return errors.New("expected a wizard-installed binary")
 	}
 	fmt.Fprintln(w.out, upgradeNotice)
-	if ok, err := w.confirm("Stop the hub first. Back up and update " + dst + "?"); err != nil || !ok {
-		return err
+	if w.mode == "" {
+		if ok, err := w.confirm("Stop the hub first. Back up and update " + dst + "?"); err != nil || !ok {
+			return err
+		}
 	}
 	if err = privateDir(dir); err != nil {
 		return err
@@ -38,7 +41,13 @@ func (w *wizard) upgradeNative() error {
 	if err = privateDir(bin); err != nil {
 		return err
 	}
-	if err = w.exec(dst, "backup"); err != nil {
+	restart := false
+	if w.mode != "" {
+		restart, err = w.prepareNative(data)
+	} else {
+		err = w.exec(dst, "backup")
+	}
+	if err != nil {
 		return err
 	}
 	stage, err := os.MkdirTemp(bin, "upgrade-")
@@ -49,8 +58,28 @@ func (w *wizard) upgradeNative() error {
 	if err = copyBinary(w.exe, next); err != nil {
 		return err
 	}
-	if err = swap(dst, next, stage, func() error { return w.exec(dst, "migrate") }); err != nil {
+	activate := func() error {
+		if err := w.exec(dst, "migrate"); err != nil {
+			return err
+		}
+		if restart {
+			return w.exec(dst, "start")
+		}
+		return nil
+	}
+	if missing {
+		if err = os.Rename(next, dst); err != nil {
+			return err
+		}
+		err = activate()
+	} else {
+		err = swap(dst, next, stage, activate)
+	}
+	if err != nil {
 		return err
+	}
+	if restart {
+		return nil
 	}
 	fmt.Fprintln(w.out, "Start the updated hub:", dst, "serve")
 	return nil
@@ -61,7 +90,11 @@ func (w *wizard) upgradePlugin(src, dst string) error {
 	if os.Getenv("PASEO_HOST") != "" {
 		return errors.New("use the local Paseo daemon to upgrade")
 	}
-	raw, err := w.output("paseo", "plugin", "ls", id, "--json")
+	args := []string{"plugin", "ls", id, "--json"}
+	if w.mode == "repair" {
+		args = []string{"plugin", "ls", "--json"}
+	}
+	raw, err := w.output("paseo", args...)
 	if err != nil {
 		return err
 	}
@@ -72,11 +105,39 @@ func (w *wizard) upgradePlugin(src, dst string) error {
 	if err = json.Unmarshal([]byte(raw), &plugins); err != nil {
 		return err
 	}
-	if len(plugins) != 1 || plugins[0].ID != id || filepath.Clean(plugins[0].Path) != dst || !plugins[0].Enabled || plugins[0].Status == "disabled" {
+	add := true
+	for _, p := range plugins {
+		if p.ID != id {
+			continue
+		}
+		if filepath.Clean(p.Path) != dst || !p.Enabled || strings.EqualFold(p.Status, "disabled") {
+			return errors.New("expected an enabled wizard installation on the local daemon")
+		}
+		add = false
+	}
+	if add && w.mode != "repair" {
 		return errors.New("expected an enabled wizard installation on the local daemon")
 	}
-	if err = privateDir(dst); err != nil {
+	if add {
+		answer, e := w.ask("Registration missing. Type TRUST to register this plugin again", "")
+		if e != nil {
+			return e
+		}
+		if answer != "TRUST" {
+			return errors.New("repair canceled")
+		}
+	}
+	present, err := exists(dst)
+	if err != nil {
 		return err
+	}
+	if !present && w.mode != "repair" {
+		return errors.New("missing plugin; run repair")
+	}
+	if present {
+		if err = privateDir(dst); err != nil {
+			return err
+		}
 	}
 	stage, err := os.MkdirTemp(filepath.Dir(dst), "plugin-upgrade-")
 	if err != nil {
@@ -86,9 +147,19 @@ func (w *wizard) upgradePlugin(src, dst string) error {
 	if err = os.CopyFS(next, os.DirFS(src)); err != nil {
 		return err
 	}
-	return swap(dst, next, stage, func() error {
+	activate := func() error {
+		if add {
+			return w.exec("paseo", "plugin", "add", dst)
+		}
 		return w.exec("paseo", "plugin", "reload", id)
-	})
+	}
+	if !present {
+		if err = os.Rename(next, dst); err != nil {
+			return err
+		}
+		return activate()
+	}
+	return swap(dst, next, stage, activate)
 }
 
 // Keep the original beside the replacement for manual rollback.
@@ -115,8 +186,10 @@ func swap(dst, next, stage string, activate func() error) error {
 
 func (g guest) upgrade() error {
 	fmt.Fprintln(g.out, upgradeNotice)
-	if ok, err := g.confirm("Back up and update CT " + g.id + "?"); err != nil || !ok {
-		return err
+	if g.mode == "" {
+		if ok, err := g.confirm("Back up and update CT " + g.id + "?"); err != nil || !ok {
+			return err
+		}
 	}
 	if err := g.switchboard("backup"); err != nil {
 		return err

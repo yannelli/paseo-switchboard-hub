@@ -12,14 +12,49 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/yannelli/paseo-switchboard-hub/internal/edge"
 )
+
+func composeListen(input string) (string, string, error) {
+	bind, port, ok := strings.Cut(input, ":")
+	if !ok {
+		if net.ParseIP(input) != nil {
+			port = "8787"
+		} else {
+			bind, port = "127.0.0.1", input
+		}
+	}
+	ip := net.ParseIP(bind)
+	n, err := strconv.Atoi(port)
+	if ip.To4() == nil || ip.String() != bind || !(ip.IsUnspecified() || ip.IsPrivate() || ip.IsLoopback()) || err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
+		return "", "", errors.New("use a local IPv4 address and port, e.g. 0.0.0.0:8787")
+	}
+	return bind, port, nil
+}
+
+func (w *wizard) dockerOrigin(upstream, port string) (string, error) {
+	local := "http://localhost:" + port
+	if port == "80" {
+		local = "http://localhost"
+	}
+	s, err := w.ask("Hub URL (HTTPS hostname for remote access)", local)
+	if err != nil {
+		return "", err
+	}
+	s = strings.TrimSuffix(s, "/")
+	if s != local {
+		_, err = edge.Endpoint(s, upstream)
+	}
+	return s, err
+}
 
 var projectName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 
 type project struct {
 	*wizard
-	name, port string
-	running    bool
+	name, port, bind string
+	running          bool
 }
 
 func (w *wizard) compose(manage bool) error {
@@ -34,20 +69,27 @@ func (w *wizard) compose(manage bool) error {
 	if manage {
 		return p.manage()
 	}
-	p.port, err = w.ask("Loopback port", cmp.Or(os.Getenv("SWITCHBOARD_PORT"), "8787"))
+	listen, err := w.ask("Listen IP:port (or port only)", cmp.Or(os.Getenv("SWITCHBOARD_BIND"), "127.0.0.1")+":"+cmp.Or(os.Getenv("SWITCHBOARD_PORT"), "8787"))
+	if err != nil {
+		return err
+	}
+	p.bind, p.port, err = composeListen(listen)
 	if err != nil {
 		return err
 	}
 	upstream := "http://127.0.0.1:" + p.port
-	origin, err := w.origin(upstream)
+	origin, err := w.dockerOrigin(upstream, p.port)
 	if err != nil {
 		return err
+	}
+	if strings.HasPrefix(origin, "http://") && p.bind != "127.0.0.1" && p.bind != "0.0.0.0" {
+		return errors.New("use HTTPS for a private listener or bind to 127.0.0.1 for localhost")
 	}
 	access, err := w.access()
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(w.out, "Project: %s\nVolume: %s_switchboard\n%s → %s\n", name, name, origin, upstream)
+	fmt.Fprintf(w.out, "Project: %s\nVolume: %s_switchboard\n%s → %s:%s\n", name, name, origin, p.bind, p.port)
 	if ok, err := w.confirm("Build and start on this Docker host?"); err != nil || !ok {
 		return err
 	}
@@ -63,13 +105,23 @@ func (w *wizard) compose(manage bool) error {
 	if err = p.invoke("exec", "-T", "switchboard", "switchboard", "setup", "--url", origin, "--listen", ":8787", access); err != nil {
 		return err
 	}
+	w.originURL = origin
+	if err = w.remember("docker", name); err != nil {
+		return err
+	}
+	if strings.HasPrefix(origin, "http://") {
+		return nil
+	}
+	if p.bind != "0.0.0.0" {
+		upstream = "http://" + p.bind + ":" + p.port
+	}
 	return w.exec(w.exe, "edge", origin, upstream)
 }
 
 func (p *project) command(args ...string) *exec.Cmd {
 	base := []string{"compose", "--project-name", p.name, "--file", filepath.Join(p.root, "compose.yaml")}
 	c := exec.Command("docker", append(base, args...)...)
-	c.Env = append(os.Environ(), "SWITCHBOARD_PORT="+p.port, "COMPOSE_DISABLE_ENV_FILE=1", "COMPOSE_REMOVE_ORPHANS=0")
+	c.Env = append(os.Environ(), "SWITCHBOARD_PORT="+p.port, "SWITCHBOARD_BIND="+p.bind, "COMPOSE_DISABLE_ENV_FILE=1", "COMPOSE_REMOVE_ORPHANS=0")
 	return c
 }
 
@@ -77,21 +129,27 @@ func (p *project) invoke(args ...string) error {
 	return p.call(p.command(args...))
 }
 
-func (p *project) containers() (string, error) {
-	endpoint, err := p.output("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+func (w *wizard) localDocker() error {
+	endpoint, err := w.output("docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
 	if err != nil {
-		return "", err
+		return err
 	}
 	if !strings.HasPrefix(endpoint, "unix:///") && !strings.HasPrefix(endpoint, "npipe:////./pipe/") {
-		return "", errors.New("choose a local Docker socket or Windows named pipe before continuing")
+		return errors.New("choose a local Docker socket or Windows named pipe before continuing")
+	}
+	return nil
+}
+func (p *project) containers() (string, error) {
+	if err := p.localDocker(); err != nil {
+		return "", err
 	}
 	return p.output("docker", "ps", "-aq", "--filter", "label=com.docker.compose.project="+p.name)
 }
 
-func checkPort(port string) error {
-	ln, err := net.Listen("tcp4", "127.0.0.1:"+port)
+func checkPort(address string) error {
+	ln, err := net.Listen("tcp4", address)
 	if err != nil {
-		return fmt.Errorf("loopback port unavailable: %w", err)
+		return fmt.Errorf("listen address unavailable: %w", err)
 	}
 	return ln.Close()
 }
@@ -118,7 +176,7 @@ func (p *project) checkUnused() error {
 			return fmt.Errorf("Docker %s already exists for %s; choose a different project name", args[0], p.name)
 		}
 	}
-	return p.checkPort(p.port)
+	return p.checkPort(p.bind + ":" + p.port)
 }
 
 func (p *project) checkConfig() error {
@@ -144,10 +202,10 @@ func (p *project) checkConfig() error {
 		return fmt.Errorf("read Compose configuration: %w", err)
 	}
 	s := config.Services["switchboard"]
-	if config.Name != p.name || len(config.Services) != 1 || len(s.Ports) != 1 || s.Ports[0].IP != "127.0.0.1" ||
+	if config.Name != p.name || len(config.Services) != 1 || len(s.Ports) != 1 || s.Ports[0].IP != p.bind ||
 		s.Ports[0].Published != p.port || s.Ports[0].Target != 8787 || len(s.Volumes) != 1 || s.Volumes[0].Type != "volume" ||
 		s.Volumes[0].Source != "switchboard" || s.Volumes[0].Target != "/data" || config.Volumes["switchboard"].Name != p.name+"_switchboard" {
-		return errors.New("expected the kit's loopback port and named Switchboard data volume")
+		return errors.New("expected the selected IP, port and named Switchboard data volume")
 	}
 	return nil
 }
@@ -185,35 +243,46 @@ func (p *project) inspect() error {
 	ports := c.HostConfig.PortBindings["8787/tcp"]
 	if c.Config.Labels["com.docker.compose.project"] != p.name || c.Config.Labels["com.docker.compose.service"] != "switchboard" ||
 		len(c.Config.Entrypoint) != 1 || c.Config.Entrypoint[0] != "/bin/switchboard" || len(c.Mounts) != 1 || c.Mounts[0].Type != "volume" ||
-		c.Mounts[0].Destination != "/data" || c.Mounts[0].Name != p.name+"_switchboard" || len(ports) != 1 || ports[0].HostIP != "127.0.0.1" {
+		c.Mounts[0].Destination != "/data" || c.Mounts[0].Name != p.name+"_switchboard" || len(ports) != 1 {
 		return errors.New("project does not match a local Switchboard deployment")
 	}
-	p.port, p.running = ports[0].HostPort, c.State.Running
-	port, err := strconv.Atoi(p.port)
-	if err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != p.port {
-		return errors.New("expected a numeric Switchboard port")
-	}
-	return nil
+	p.running = c.State.Running
+	p.bind, p.port, err = composeListen(ports[0].HostIP + ":" + ports[0].HostPort)
+	return err
 }
 
 func (p *project) manage() error {
 	if err := p.inspect(); err != nil {
 		return err
 	}
-	fmt.Fprintf(p.out, "Project: %s\nVolume: %s_switchboard\nLoopback: 127.0.0.1:%s\n", p.name, p.name, p.port)
-	action, err := p.action("start", "stop", "restart", "update", "pair-admin")
-	if err != nil {
-		return err
+	fmt.Fprintf(p.out, "Project: %s\nVolume: %s_switchboard\nListen: %s:%s\n", p.name, p.name, p.bind, p.port)
+	action := "update"
+	var err error
+	if p.mode == "" {
+		action, err = p.action("start", "stop", "restart", "update", "pair-admin")
+		if err != nil {
+			return err
+		}
 	}
 	switch action {
 	case "start", "stop", "restart":
 		return p.invoke(action, "switchboard")
 	case "update":
-		fmt.Fprintln(p.out, "Back up first. Updates keep the volume. Pre-0.3 installs switch to Allow all.")
-		if ok, err := p.confirm("Update and start " + p.name + "?"); err != nil || !ok {
-			return err
+		fmt.Fprintln(p.out, upgradeNotice)
+		if p.mode == "" {
+			if ok, err := p.confirm("Back up and update " + p.name + "?"); err != nil || !ok {
+				return err
+			}
 		}
 		if err = p.checkConfig(); err != nil {
+			return err
+		}
+		if !p.running {
+			if err = p.invoke("start", "switchboard"); err != nil {
+				return err
+			}
+		}
+		if err = p.invoke("exec", "-T", "switchboard", "switchboard", "backup"); err != nil {
 			return err
 		}
 		return p.invoke("up", "-d", "--build", "switchboard")

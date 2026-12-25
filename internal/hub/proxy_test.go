@@ -78,12 +78,12 @@ func TestHTTPSProxy(t *testing.T) {
 
 func TestListener(t *testing.T) {
 	t.Setenv("SWITCHBOARD_CONTAINER", "")
-	for _, v := range []string{":8787", "0.0.0.0:8787", "example.com:8787", "[::]:8787", "127.0.0.1:70000", "127.0.0.1:0"} {
+	for _, v := range []string{":8787", "example.com:8787", "8.8.8.8:8787", "127.0.0.1:70000", "127.0.0.1:0"} {
 		if Validate(console.Config{URL: testHubURL, Listen: v}) == nil {
 			t.Fatal(v)
 		}
 	}
-	for _, v := range []string{"127.0.0.1:8787", "192.168.1.2:8787", "[::1]:8787"} {
+	for _, v := range []string{"127.0.0.1:8787", "192.168.1.2:8787", "[::1]:8787", "0.0.0.0:8787", "[::]:8787"} {
 		if err := Validate(console.Config{URL: testHubURL, Listen: v}); err != nil {
 			t.Fatal(err)
 		}

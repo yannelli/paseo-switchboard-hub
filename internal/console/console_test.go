@@ -40,12 +40,13 @@ func TestSetup(t *testing.T) {
 		keys      []string
 		want      Config
 	}{
-		{false, []string{"enter", "enter", "enter", "enter"}, Config{URL: "http://localhost:8787", Listen: loopback}},
+		{false, []string{"enter", "clear", "0.0.0.0:9900", "enter", "enter", "enter", "enter"}, Config{URL: "http://localhost:9900", Listen: "0.0.0.0:9900"}},
+		{false, []string{"enter", "enter", "enter", "enter", "enter"}, Config{URL: "http://localhost:8787", Listen: loopback}},
 		{false, []string{"j", "enter", "https://hub.local/", "enter", "enter", "enter", "enter", "enter"}, Config{URL: "https://hub.local", Listen: loopback}},
 		{true, []string{"enter", "https://hub.local", "enter", "enter", "enter", "enter"}, Config{URL: "https://hub.local", Listen: ":8787"}},
-		{false, []string{"j", "j", "enter", "https://hub.example.com", "enter", "enter", "enter", "enter"}, Config{URL: "https://hub.example.com", Listen: loopback, Cloudflare: true}},
+		{false, []string{"j", "j", "enter", "https://hub.example.com", "enter", "enter", "enter", "enter", "enter"}, Config{URL: "https://hub.example.com", Listen: loopback, Cloudflare: true}},
 		{false, []string{"k", "enter", "hub.example.com", "enter", "a@example.com", "enter", "/backups", "enter", "enter", "enter"}, Config{URL: "https://hub.example.com", Listen: ":443", AutoTLS: true, Email: "a@example.com", BackupDir: "/backups"}},
-		{false, []string{"enter", "enter", "down", "enter", "enter"}, Config{URL: "http://localhost:8787", Listen: loopback, Strict: true}},
+		{false, []string{"enter", "enter", "enter", "down", "enter", "enter"}, Config{URL: "http://localhost:8787", Listen: loopback, Strict: true}},
 	} {
 		w := newWizard(tc.container)
 		press(w, tc.keys...)

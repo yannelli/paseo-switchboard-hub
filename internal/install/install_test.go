@@ -1,6 +1,7 @@
 package install
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -67,7 +68,7 @@ func (f *fixture) expect(t *testing.T, calls ...string) {
 }
 
 func TestRoles(t *testing.T) {
-	if err := Run("relative"); err == nil {
+	if err := Launch("relative", "install"); err == nil {
 		t.Fatal("relative kit root accepted")
 	}
 	f := testWizard(t, "4")
@@ -92,7 +93,7 @@ func TestRoles(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.expect(t, f.exe+" terminal")
-	for _, answers := range [][]string{{"3", "yes"}, {"1", "1", "n"}, {"0"}} {
+	for _, answers := range [][]string{{"2", "yes"}, {"1", "1", "n"}, {"0"}} {
 		f = testWizard(t, answers...)
 		if err := f.start(); err != nil {
 			t.Fatal(err)
@@ -113,7 +114,7 @@ func TestNativeInstall(t *testing.T) {
 	if err := f.start(); err != nil {
 		t.Fatal(err)
 	}
-	f.expect(t, dst+" setup", dst)
+	f.expect(t, dst+" setup", dst+" start")
 	writeFile(t, f.exe, "different binary")
 	f.in = strings.NewReader("1\n1\ny\n")
 	if err := f.start(); !errors.Is(err, os.ErrExist) {
@@ -122,7 +123,7 @@ func TestNativeInstall(t *testing.T) {
 	if body, err := os.ReadFile(dst); err != nil || string(body) != "test binary" {
 		t.Fatalf("installed file = %q, %v", body, err)
 	}
-	f.expect(t, dst+" setup", dst)
+	f.expect(t, dst+" setup", dst+" start")
 }
 
 func TestExistingNativeConfig(t *testing.T) {
@@ -136,7 +137,7 @@ func TestExistingNativeConfig(t *testing.T) {
 	if body, err := os.ReadFile(config); err != nil || string(body) != "existing" {
 		t.Fatalf("config = %q, %v", body, err)
 	}
-	f.in = strings.NewReader("2\n1\n3\n")
+	f.in = strings.NewReader("7\n1\n3\n")
 	if err := f.start(); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +145,7 @@ func TestExistingNativeConfig(t *testing.T) {
 }
 
 func TestTrustedPlugin(t *testing.T) {
-	f := testWizard(t, "3", "TRUST")
+	f := testWizard(t, "2", "TRUST", "")
 	src := filepath.Join(f.root, "paseo-switchboard")
 	dst := filepath.Join(f.home, ".switchboard-tools", "paseo-switchboard")
 	writeFile(t, filepath.Join(src, "paseo-plugin.json"), `{"id":"paseo-switchboard"}`)
@@ -153,7 +154,7 @@ func TestTrustedPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(src, "server", "plugin.js"), "edited")
-	f.in = strings.NewReader("3\nTRUST\n")
+	f.in = strings.NewReader("2\nTRUST\n")
 	if err := f.start(); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("repeat plugin install: %v", err)
 	}
@@ -163,11 +164,57 @@ func TestTrustedPlugin(t *testing.T) {
 	f.expect(t, "paseo plugin add "+dst, "paseo plugin ls paseo-switchboard")
 }
 
+func TestBothPairsDuringSetup(t *testing.T) {
+	f := testWizard(t, "3", "1", "y", "TRUST", "", "studio", "12345678")
+	t.Setenv("PASEO_HOST", "")
+	t.Setenv("PASEO_HOME", filepath.Join(f.home, "Paseo home"))
+	dst := filepath.Join(f.home, ".switchboard-tools", pluginID)
+	writeFile(t, filepath.Join(f.root, pluginID, "paseo-plugin.json"), `{"id":"paseo-switchboard"}`)
+	dir := filepath.Join(os.Getenv("PASEO_HOME"), "plugin-data", pluginID)
+	f.respond = func(c *exec.Cmd) (string, error) {
+		switch c.Args[1] {
+		case "setup":
+			writeFile(t, filepath.Join(os.Getenv("SWITCHBOARD_DATA"), "config.json"), `{"URL":"http://localhost:9988","Listen":"0.0.0.0:9988"}`)
+		case "plugin":
+			switch c.Args[2] {
+			case "add":
+				if c.Args[3] != dst {
+					t.Fatal(c.Args)
+				}
+				return "", os.MkdirAll(dir, 0700)
+			case "reload":
+				raw, err := os.ReadFile(filepath.Join(dir, "setup", "request"))
+				if err != nil {
+					return "", err
+				}
+				var req struct{ Action, URL, Name, Code string }
+				if err = json.Unmarshal(raw, &req); err != nil {
+					return "", err
+				}
+				if req.Action != "pair" || req.URL != "http://localhost:9988" || req.Name != "studio" || req.Code != "12345678" {
+					t.Fatal("bad pairing request")
+				}
+				writeFile(t, filepath.Join(dir, "setup", "result"), "paired")
+			}
+		}
+		return "", nil
+	}
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.log.String(), "Paired.") || strings.Contains(f.log.String()+strings.Join(f.calls, " "), "12345678") {
+		t.Fatal("expected private pairing")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "setup")); !os.IsNotExist(err) {
+		t.Fatal("setup request left on disk")
+	}
+}
+
 func TestPluginRejectsLinks(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlinks require additional Windows privileges")
 	}
-	f := testWizard(t, "3", "TRUST")
+	f := testWizard(t, "2", "TRUST")
 	src := filepath.Join(f.root, "paseo-switchboard")
 	writeFile(t, filepath.Join(src, "paseo-plugin.json"), `{"id":"paseo-switchboard"}`)
 	if err := os.Symlink(f.exe, filepath.Join(src, "link")); err != nil {

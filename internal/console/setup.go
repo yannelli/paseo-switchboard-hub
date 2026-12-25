@@ -3,8 +3,10 @@ package console
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -75,9 +77,11 @@ func (w *wizard) start() {
 func (w *wizard) steps() []string {
 	steps := []string{"Connection"}
 	switch w.mode {
+	case local:
+		steps = append(steps, "Listen address")
 	case proxy, cloudflare:
 		steps = append(steps, "HTTPS URL")
-		if !w.container && w.mode != cloudflare {
+		if !w.container {
 			steps = append(steps, "Listen address")
 		}
 	case automatic:
@@ -118,6 +122,26 @@ func (w *wizard) advance() tea.Cmd {
 	case "Listen address":
 		if v == "" {
 			v = loopback
+		}
+		if net.ParseIP(v) != nil || v == "localhost" {
+			v = net.JoinHostPort(v, "8787")
+		}
+		host, port, err := net.SplitHostPort(v)
+		n, e := strconv.Atoi(port)
+		ip := net.ParseIP(host)
+		if err != nil || e != nil || n < 1 || n > 65535 || strconv.Itoa(n) != port || !(ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || host == "localhost") {
+			w.problem = "Enter a local IP and port, e.g. 0.0.0.0:8787."
+			return nil
+		}
+		if w.mode == local {
+			if !ip.IsUnspecified() && !ip.IsLoopback() && host != "localhost" {
+				w.problem = "Use loopback or 0.0.0.0 here. Use HTTPS for LAN access."
+				return nil
+			}
+			w.config.URL = "http://localhost"
+			if port != "80" {
+				w.config.URL += ":" + port
+			}
 		}
 		w.config.Listen = v
 	case "Email":
@@ -224,7 +248,7 @@ func (w *wizard) View() tea.View {
 			keys = "Enter  next   Esc  cancel"
 		}
 	case "Listen address":
-		hint = "HTTP address behind your HTTPS proxy."
+		hint = "IP:port · 0.0.0.0 listens on all interfaces."
 	case "Email":
 		hint = "Optional · certificate contact"
 	case "Backup directory":

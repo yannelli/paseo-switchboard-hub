@@ -41,8 +41,8 @@ func Validate(c console.Config) error {
 	} else if u.Scheme == "https" {
 		ip := net.ParseIP(bind)
 		container := os.Getenv("SWITCHBOARD_CONTAINER") == "1" && c.Listen == ":8787"
-		if !container && bind != "localhost" && !ip.IsLoopback() && !ip.IsPrivate() {
-			return errors.New("bind the HTTP upstream to loopback or a private address")
+		if !container && bind != "localhost" && !ip.IsLoopback() && !ip.IsPrivate() && !ip.IsUnspecified() {
+			return errors.New("use loopback, a private IP or an explicit wildcard like 0.0.0.0")
 		}
 	} else {
 		ip := net.ParseIP(bind)
