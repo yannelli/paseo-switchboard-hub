@@ -10,10 +10,11 @@ import (
 )
 
 type pairing struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
-	Kind string `json:"kind"`
-	Key  string `json:"key"`
+	Code  string `json:"code"`
+	Proof string `json:"proof"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Key   string `json:"key"`
 }
 
 func (h *Hub) rate() bool {
@@ -29,7 +30,7 @@ func (h *Hub) rate() bool {
 	return true
 }
 func (h *Hub) pair(tx *sql.Tx, r pairing) (any, error) {
-	if !h.rate() {
+	if r.Proof == "" && !h.rate() {
 		return nil, &problem{429, "Wait a minute before pairing again."}
 	}
 	if err := checkEnabled(tx); err != nil {
@@ -42,17 +43,29 @@ func (h *Hub) pair(tx *sql.Tx, r pairing) (any, error) {
 	if _, err = ecdh.P256().NewPublicKey(key); err != nil {
 		return nil, invalid
 	}
-	if !namePattern.MatchString(r.Name) || (r.Kind != "browser" && r.Kind != "host") || len(r.Code) != 8 {
+	if !namePattern.MatchString(r.Name) || (r.Kind != "browser" && r.Kind != "host") {
 		return nil, invalid
 	}
 	var code string
 	admin := hash("admin:" + r.Code)
-	err = tx.QueryRow("DELETE FROM invites WHERE hash IN (?,?) AND expires>? RETURNING hash", hash(r.Code), admin, now()).Scan(&code)
-	if errors.Is(err, sql.ErrNoRows) || code == admin && r.Kind != "host" {
-		return nil, &problem{400, "Code expired or invalid."}
-	}
-	if err != nil {
-		return nil, err
+	if r.Proof != "" {
+		if r.Code != "" || r.Kind != "browser" {
+			return nil, denied
+		}
+		if err = consumeMaster(tx, r.Proof); err != nil {
+			return nil, err
+		}
+	} else {
+		if len(r.Code) != 8 {
+			return nil, invalid
+		}
+		err = tx.QueryRow("DELETE FROM invites WHERE hash IN (?,?) AND expires>? RETURNING hash", hash(r.Code), admin, now()).Scan(&code)
+		if errors.Is(err, sql.ErrNoRows) || code == admin && r.Kind != "host" {
+			return nil, &problem{400, "Code expired or invalid."}
+		}
+		if err != nil {
+			return nil, err
+		}
 	}
 	var strict bool
 	if err = tx.QueryRow("UPDATE policy SET revision=revision+1 RETURNING strict").Scan(&strict); err != nil {
@@ -60,7 +73,13 @@ func (h *Hub) pair(tx *sql.Tx, r pairing) (any, error) {
 	}
 	id, token := hash(r.Key), fresh()+fresh()
 	d := device{Peer: Peer{ID: id, Name: strings.ToLower(r.Name), Kind: r.Kind, Key: r.Key, Projects: map[string]string{}, Profile: Profile{Tags: []string{}, Endpoints: []Endpoint{}}}, Status: "active", Admin: code == admin, Created: now()}
+	result := map[string]string{"id": id, "token": token}
 	label := "Paired: "
+	if r.Proof != "" {
+		label = "Master sign-in: "
+		d.Master = true
+		result["session"] = d.newSession()
+	}
 	if strict && !d.Admin {
 		d.Status = "pending"
 		label = "Approval requested: "
@@ -79,7 +98,7 @@ func (h *Hub) pair(tx *sql.Tx, r pairing) (any, error) {
 	if err = audit(tx, label+d.Name+" "+digest(d.Key)); err != nil {
 		return nil, err
 	}
-	return map[string]string{"id": id, "token": token}, nil
+	return result, nil
 }
 
 func visible(d, self *device) Peer {
@@ -134,13 +153,20 @@ func (h *Hub) state(tx *sql.Tx, self *device) (any, error) {
 			}
 		}
 	}
-	return map[string]any{"excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Credential != nil}, nil
+	var masterAvailable bool
+	if self.Kind == "browser" {
+		masterAvailable, err = hasMaster(tx)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return map[string]any{"masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
 }
 func publish(d *device, p Profile) error {
 	if d.Kind != "host" {
 		return denied
 	}
-	if len(p.Description) > 1024 || len(p.Platform) > 128 || len(p.Tags) > 32 || len(p.Endpoints) > 256 {
+	if len(p.Description) > 1024 || len(p.Platform) > 128 || len(p.Tags) > 32 || len(p.Endpoints) > 4096 {
 		return invalid
 	}
 	for _, t := range p.Tags {

@@ -38,13 +38,13 @@ async function call(url, path, data, token, session) {
   return response.json();
 }
 
-export async function pair(url, code, name, kind) {
+export async function pair(url, code, name, kind, proof) {
   const keys = await crypto.subtle.generateKey(curve, true, ['deriveBits']);
   const key = encode(await crypto.subtle.exportKey('raw', keys.publicKey));
   const privateKey = await crypto.subtle.exportKey('jwk', keys.privateKey);
-  const { id, token } = await call(url, 'pair', { name, kind, code: code.replace(/[-\s]/g,''), key });
+  const { id, token, session } = await call(url, 'pair', { name, kind, proof, code: code.replace(/[-\s]/g,''), key });
   if (id !== await hex(encoder.encode(key))) throw new Error('Device identity mismatch.');
-  return { url: origin(url), id, key, token, privateKey, name, kind };
+  return { url: origin(url), id, key, token, privateKey, name, kind, ...(session ? {session, master: true} : {}) };
 }
 
 async function channel(privateKey, peer, from, to) {
@@ -72,9 +72,9 @@ function check(body) {
   return body;
 }
 
-export function connect(credentials) {
+export function connect(credentials, initialSession = '') {
   const {id, url, token} = credentials;
-  let session = '';
+  let session = initialSession;
   const api = (path, data) => call(url, path, data, token, session);
   const state = () => api('state');
   const key = crypto.subtle.importKey('jwk', credentials.privateKey, curve, false, ['deriveBits']);
@@ -95,6 +95,10 @@ export function connect(credentials) {
   return {
     state, manage: command => api('manage', command), publish: profile => api('publish', profile),
     enroll: () => passkey(true), unlock: () => passkey(false),
+    async unlockMaster(proof) {
+      session = (await api('owner-unlock', {proof})).session;
+      for (const reconnect of refresh) reconnect();
+    },
     notifications: (sub, prefs) => api('notifications', {
       subscription: sub && { endpoint: sub.endpoint, keys: sub.keys }, prefs
     }),

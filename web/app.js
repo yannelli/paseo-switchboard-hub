@@ -1,4 +1,5 @@
 import {pair, connect, fingerprint} from './device.js'
+import {masterProof} from './master.js'
 import {clear, load, save} from './store.js'
 import {merge, markerKey, writable} from './model.js'
 import {main, dialog, el, button, input, field, form, logo, notify, badge} from './ui.js'
@@ -15,7 +16,7 @@ if (channel) channel.onmessage = event => {
     gate('Access paused', button('Retry', refresh, 'primary'), removeButton())
   }
 }
-const app = {run, refresh, send, mark, forget, persist, offline: false}
+const app = {run, refresh, send, mark, forget, persist, protect, offline: false}
 let credentials, last, watch, page, timer, syncing, repeat, locked, epoch = 0
 
 function gate(title, ...content) {
@@ -30,6 +31,15 @@ function pairing(reason) {
   const digits = input({required: true, value: code, inputMode: 'numeric', autocomplete: 'one-time-code',
     pattern: '[0-9]{4}-?[0-9]{4}', placeholder: '0000-0000', maxLength: 9})
   code = ''
+  const login = enroll => run(async () => {
+    if (!name.reportValidity() || (enroll && !digits.reportValidity())) return
+    const proof = await masterProof(enroll ? digits.value : undefined)
+    const device = name.value === 'browser' || name.value === 'iphone' ? name.value + '-' + crypto.randomUUID().slice(0, 6) : name.value
+    const {session, ...result} = await pair(location.origin, '', device, 'browser', proof)
+    await save(undefined, {credentials: result, protected: true})
+    digits.value = ''
+    await start(result, session)
+  }, enroll ? 'Check the setup code in Manage hub. If used, request a new one.' : 'Check your passkey and choose a unique device name.')
   gate('Pair this device', el('p', 'muted', location.host), reason && el('p', 'warning', reason),
     form(() => run(async () => {
       const result = await pair(location.origin, digits.value, name.value, 'browser')
@@ -37,8 +47,10 @@ function pairing(reason) {
       digits.value = ''
       await start(result)
     }, 'Pairing failed. Check the code and device name.'),
-    field('Device name', name), field('Hub pairing code', digits), button('Pair device', null, 'primary')),
-    el('p', 'muted', 'On iPhone, use Share → Add to Home Screen. Open the app there and pair it separately.'))
+    field('Device name', name), button('Sign in with passkey', () => login(false), 'primary'),
+    field('Hub pairing code', digits), button('Pair device', null),
+    button('Set up master passkey', () => login(true), 'quiet')),
+    el('p', 'muted', 'On iPhone, use Share → Add to Home Screen. Sign in from the installed app.'))
 }
 function stop() {
   epoch++
@@ -68,12 +80,19 @@ async function access(status) {
   if (status === 423) {
     stop()
     locked = true
-    gate('Unlock Switchboard', button('Use passkey', () => run(async () => {
-      await app.client.unlock()
-      await persist({credentials})
-      locked = false
-      await refresh()
-    }, 'Could not unlock. Try again.'), 'primary'), removeButton())
+    const unlock = async master => {
+      try {
+        if (master) await app.client.unlockMaster(await masterProof())
+        else await app.client.unlock()
+        locked = false
+        await refresh()
+      } catch (error) {
+        if (error.status === 401) return forget('Access revoked.')
+        notify('Could not unlock. Check your passkey.')
+      }
+    }
+    gate('Unlock Switchboard', button('Use passkey', () => unlock(credentials.master), 'primary'),
+      !credentials.master && button('Use master passkey', () => unlock(true)), removeButton())
     await persist({protected: true})
     return
   }
@@ -106,6 +125,19 @@ function offlineCache(cache) {
   const first = cache.events.find(event => event.kind === 'observe')
   if (!first) return cache
   return {...cache, observeSeq:cache.observeSeq ?? first.seq, events:cache.events.filter(event => event.kind !== 'observe')}
+}
+async function protect(code) {
+  const client = app.client
+  const current = credentials
+  const proof = await masterProof(code)
+  if (client !== app.client) return
+  await client.unlockMaster(proof)
+  if (client !== app.client) return
+  if (!app.cache.state.passkey) {
+    credentials = {...current, master: true}
+    await persist({credentials, protected: true})
+  }
+  await refresh()
 }
 function persist(values) {
   if (values.cache) values.cache = offlineCache(values.cache)
@@ -218,16 +250,16 @@ async function mark(group, kind) {
       kind, body: {title: kind === 'read' ? 'Read' : 'Handled', text: ''}})
   }
 }
-async function start(result) {
+async function start(result, session) {
   credentials = result
-  app.client = connect(result)
+  app.client = connect(result, session)
   app.cache = await load('cache')
   app.notes = await load('notes') || new Map()
   app.marks = await load('marks') || new Map()
   app.prefs = await load('prefs')
   locked = false
   last = null
-  if (await load('protected') || app.cache?.state.passkey) return access(423)
+  if (!session && (credentials.master || await load('protected') || app.cache?.state.passkey)) return access(423)
   await refresh()
 }
 window.addEventListener('offline', () => { if (page) show(true) })

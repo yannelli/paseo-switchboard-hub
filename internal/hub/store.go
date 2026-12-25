@@ -27,7 +27,7 @@ import (
 	_ "time/tzdata"
 )
 
-const Version = "0.3.0"
+const Version = "0.4.0"
 const schema = `
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT UNIQUE, token TEXT UNIQUE, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS policy (id INTEGER PRIMARY KEY, strict INTEGER NOT NULL, revision INTEGER NOT NULL, recovery INTEGER NOT NULL);
@@ -81,6 +81,8 @@ type device struct {
 	Peer
 	Status, Notes string
 	Admin         bool
+	Master        bool
+	MasterSession bool
 	Overrides     map[string]string `json:",omitempty"`
 	allowAll      bool
 	Blocked       map[string]bool
@@ -104,6 +106,25 @@ func digest(key string) string {
 	b, _ := base64.StdEncoding.DecodeString(key)
 	sum := sha256.Sum256(b)
 	return strings.ToUpper(hex.EncodeToString(sum[:10]))
+}
+
+// Snapshot the existing database before Open applies any schema or policy changes.
+func BackupBeforeUpgrade(dir string, c console.Config) (string, error) {
+	path := filepath.Join(dir, "hub.db")
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() == 0 {
+		return "", errors.New("expected an existing hub database")
+	}
+	db, err := driver.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer db.Close()
+	h := Hub{db: db, config: c}
+	return h.backup()
 }
 
 func Open(dir string, c console.Config) (*Hub, error) {
@@ -141,7 +162,7 @@ func Open(dir string, c console.Config) (*Hub, error) {
 	return h, nil
 }
 func (h *Hub) init() error {
-	if _, err := h.db.Exec(schema); err != nil {
+	if _, err := h.db.Exec(schema + masterSchema); err != nil {
 		return err
 	}
 	if _, err := h.db.Exec(trimAudit, auditLimit); err != nil {
@@ -281,7 +302,7 @@ func (h *Hub) identity(tx *sql.Tx, token, session string, unlock bool) (*device,
 	default:
 		return nil, unauthorized
 	}
-	if d.Credential != nil && !unlock && (session == "" || hash(session) != d.UnlockHash || d.UnlockUntil <= now()) {
+	if (d.Credential != nil || d.Master) && !unlock && (session == "" || hash(session) != d.UnlockHash || d.UnlockUntil <= now()) {
 		return nil, &problem{423, "Unlock with your passkey."}
 	}
 	t := now()

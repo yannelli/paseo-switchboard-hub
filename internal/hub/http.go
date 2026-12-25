@@ -51,8 +51,12 @@ func decode(r *http.Request, v any) error {
 }
 
 func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 65536)
 	op := r.PathValue("op")
+	limit := int64(65536)
+	if op == "publish" {
+		limit = 2 << 20
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	var out any
 	var changed []string
 	var actor string
@@ -61,6 +65,17 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 		out, err = h.manage(r)
 	} else {
 		err = h.transaction(func(tx *sql.Tx) error {
+			if strings.HasPrefix(op, "master-") {
+				var err error
+				out, err = h.master(tx, op, r)
+				if err == nil && op == "master-enroll" {
+					if _, err = tx.Exec("UPDATE policy SET revision=revision+1"); err != nil {
+						return err
+					}
+					return audit(tx, "Master passkey registered")
+				}
+				return err
+			}
 			if op == "pair" {
 				var v pairing
 				if err := decode(r, &v); err != nil {
@@ -76,7 +91,7 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return unauthorized
 			}
-			d, err := h.authenticate(tx, token, r.Header.Get("X-Unlock"), op == "login" || op == "unlock")
+			d, err := h.authenticate(tx, token, r.Header.Get("X-Unlock"), op == "login" || op == "unlock" || op == "owner-unlock")
 			if err != nil {
 				return err
 			}
@@ -117,6 +132,26 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 				}
 			case "notifications":
 				err = subscribe(d, r)
+				save = true
+			case "owner-unlock":
+				var req struct{ Proof string }
+				if d.Kind != "browser" || decode(r, &req) != nil {
+					return invalid
+				}
+				if err = consumeMaster(tx, req.Proof); err != nil {
+					return err
+				}
+				out = map[string]string{"session": d.newSession()}
+				if !d.Master && d.Credential == nil {
+					d.Master = true
+					if _, err = tx.Exec("UPDATE policy SET revision=revision+1"); err != nil {
+						return err
+					}
+					if err = audit(tx, "Master passkey enabled: "+d.Name); err != nil {
+						return err
+					}
+				}
+				d.MasterSession = true
 				save = true
 			case "register", "enroll", "login", "unlock":
 				out, err = h.passkey(d, op, r)

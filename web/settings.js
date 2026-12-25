@@ -74,6 +74,7 @@ function notifications(app) {
   muted.length > 0 && el('details','',el('summary','','Mute projects'),...muted.map(m => m.row)), button('Save preferences', null, 'primary'))
   return section('Notifications', 'Only generic inbox alerts appear on the lock screen.', editor)
 }
+
 export function settings(app) {
   const {state, synced} = app.cache
   const {self, passkey} = state
@@ -90,7 +91,17 @@ export function settings(app) {
     section(self.name, location.host, el('p','',`Last synced ${stamp(synced)}`), key,
       ...Object.entries(self.projects).map(([name, access]) => el('div','bar',name,el('span','muted',access === 'full' ? 'Full access' : 'Read only')))),
     section('Passkey', 'Unlock on each launch. An internet connection is required.',
-      passkey ? el('p','','Passkey enabled') : enroll), notifications(app),
+      passkey ? el('p','','Passkey enabled') : enroll,
+      state.masterAvailable ? !passkey && button('Use master passkey', () =>
+        app.run(() => app.protect(), 'Could not enable the master passkey.')) :
+        button('Set up master passkey', () => {
+          const code = prompt('Enter the 8-digit setup code from Manage hub → Master passkey.')
+          if (!code) return
+          app.run(async () => {
+            await app.protect(code)
+            notify('Master passkey saved.')
+          }, 'Check the setup code and your passkey settings.')
+        })), notifications(app),
     section('Keyboard','Inbox shortcuts',el('p','','/ Search · C Compose · J / K Move · R Reply · Esc Back')),
     section('Local data','Remove this pairing, notes and offline history.',button('Forget device', () => {
       modal('Forget this device?', el('p','','You will need a new code to pair again.'),

@@ -22,7 +22,7 @@ func (h *Hub) passkey(d *device, op string, r *http.Request) (any, error) {
 	if h.auth == nil {
 		return nil, &problem{400, "Passkeys require a hostname. Use localhost or an HTTPS domain."}
 	}
-	if d.Kind != "browser" || (d.Credential == nil) != (op == "register" || op == "enroll") {
+	if d.Kind != "browser" || d.Master || (d.Credential == nil) != (op == "register" || op == "enroll") {
 		return nil, denied
 	}
 	var out any
@@ -52,9 +52,14 @@ func (h *Hub) passkey(d *device, op string, r *http.Request) (any, error) {
 		return nil, denied
 	}
 	d.Credential = cred
+	d.MasterSession = false
 	d.Ceremony = nil
+	return map[string]string{"session": d.newSession()}, nil
+}
+
+func (d *device) newSession() string {
 	session := fresh() + fresh()
 	d.UnlockHash = hash(session)
 	d.UnlockUntil = now() + 12*3600000
-	return map[string]string{"session": session}, nil
+	return session
 }

@@ -31,6 +31,10 @@ func (h *Hub) snapshot(tx *sql.Tx, s *console.Dashboard) error {
 		return e
 	}
 	s.Projects = names
+	s.Master, e = hasMaster(tx)
+	if e != nil {
+		return e
+	}
 	ds, e := list(tx)
 	if e != nil {
 		return e
@@ -39,7 +43,7 @@ func (h *Hub) snapshot(tx *sql.Tx, s *console.Dashboard) error {
 		if d.Status == "pending" && now()-d.Created > 600000 {
 			continue
 		}
-		s.Devices = append(s.Devices, console.Device{ID: d.ID, Name: d.Name, Kind: d.Kind, Status: d.Status, Fingerprint: digest(d.Key), Notes: d.Notes, Description: d.Description, Platform: d.Platform, Projects: d.access(names), Admin: d.Admin, Blocked: d.Blocked, Online: d.Online, Push: d.Subscription != nil, Passkey: d.Credential != nil, LastSeen: d.Seen})
+		s.Devices = append(s.Devices, console.Device{ID: d.ID, Name: d.Name, Kind: d.Kind, Status: d.Status, Fingerprint: digest(d.Key), Notes: d.Notes, Description: d.Description, Platform: d.Platform, Projects: d.access(names), Admin: d.Admin, Blocked: d.Blocked, Online: d.Online, Push: d.Subscription != nil, Passkey: d.Master || d.Credential != nil, LastSeen: d.Seen})
 	}
 	if e = tx.QueryRow("SELECT count(*) FILTER(WHERE delivered=0),count(*) FILTER(WHERE delivered=1),count(*) FILTER(WHERE delivered=0 AND expires<?) FROM events WHERE expires>?", now()+3600000, now()).Scan(&s.Pending, &s.Delivered, &s.Expiring); e != nil {
 		return e
@@ -91,7 +95,12 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 				return err
 			}
 			return audit(tx, actor+"Strict mode "+c.Value)
-		case "pair", "pair-admin":
+		case "master-remove":
+			if err := revokeMaster(tx); err != nil {
+				return err
+			}
+			return audit(tx, actor+"Master passkey removed")
+		case "pair", "pair-admin", "master-code":
 			if err := checkEnabled(tx); err != nil {
 				return err
 			}
@@ -104,6 +113,22 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 				return err
 			}
 			code, label := out, "Pair code issued"
+			if c.Action == "master-code" {
+				if h.auth == nil {
+					return invalid
+				}
+				registered, e := hasMaster(tx)
+				if e != nil {
+					return e
+				}
+				if registered {
+					return invalid
+				}
+				if e = clearMasterSessions(tx); e != nil {
+					return e
+				}
+				code, label = "master:"+out, "Master passkey code issued"
+			}
 			if c.Action == "pair-admin" {
 				code, label = "admin:"+out, "Admin code issued"
 			}
@@ -112,13 +137,20 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 			}
 			return audit(tx, actor+label)
 		case "lock", "unlock":
+			if err := clearMasterSessions(tx); err != nil {
+				return err
+			}
 			if _, err := tx.Exec("UPDATE settings SET locked=?", c.Action == "lock"); err != nil {
 				return err
 			}
 			if _, err := tx.Exec("DELETE FROM invites"); err != nil {
 				return err
 			}
-			if c.Action == "unlock" {
+			if c.Action == "lock" {
+				if err := expireMasterBrowsers(tx, false); err != nil {
+					return err
+				}
+			} else {
 				if _, err := tx.Exec("UPDATE policy SET recovery=0"); err != nil {
 					return err
 				}
@@ -156,18 +188,9 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 			}
 			d.Status = "active"
 		case "revoke":
-			d.Status = "revoked"
-			d.Admin = false
-			d.Overrides = nil
-			d.Projects = map[string]string{}
-			d.Subscription = nil
-			d.Credential = nil
-			d.UnlockHash = ""
-			d.Profile = Profile{}
-			if _, err = tx.Exec("UPDATE devices SET token=NULL WHERE id=?", d.ID); err != nil {
+			if err = d.revoke(tx); err != nil {
 				return err
 			}
-			d.Name = "revoked-" + d.ID
 		case "rename":
 			if !namePattern.MatchString(c.Value) {
 				return invalid
