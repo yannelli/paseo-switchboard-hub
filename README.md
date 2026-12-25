@@ -129,7 +129,7 @@ Press Enter to accept the default backup folder. Choose access, then confirm the
 
 The console opens with the server running. **Quitting the combined console stops the server.** To keep it running separately, use `./switchboard setup` once if not already configured, then run `./switchboard serve` under your service manager and `./switchboard manage` in a terminal. Use the same OS account and data directory for both.
 
-A proxy must forward the original Host and Origin headers, allow WebSocket upgrades on `/api/watch`, and serve the whole origin, not a subpath. Keep the HTTP listener private. Check the public origin from each device: `/health` returns HTTP 204. Use a hostname rather than an IP for passkeys.
+A proxy must forward the original Host and Origin headers, allow WebSocket upgrades on `/api/watch` and `/dispatch/api/watch`, and serve the whole origin, not a subpath. Keep the HTTP listener private. Check the public origin from each device: `/health` returns HTTP 204. Use a hostname rather than an IP for passkeys.
 
 ### Cloudflare or reverse proxy
 
@@ -236,16 +236,34 @@ In Paseo, **Agents** shows cross-machine Switchboard messages separately from yo
 
 **Remote controls** are available between paired Paseo hosts in Allow all. In strict mode, grant a specific caller, target and operation independently on both hosts. Choose capacity, agent status, idle reload or start/stop of a named Paseo workspace script. Use **Network** for owner controls. [Set up a two-host grant](https://github.com/yannelli/paseo-switchboard/blob/main/OVERVIEW.md#remote-controls).
 
-## Include Dispatch tasks
+## Install Dispatch on a phone
 
-The optional `paseo-dispatch.zip` includes the sharing controls. Use it on the same daemon as Switchboard. For a new installation, extract it and run `paseo plugin add "$PWD/paseo-dispatch"`. For a directory-backed installation, back up the existing source and board before updating its files, then run `paseo plugin reload paseo-dispatch`. Don't add a duplicate ID.
+Update the Hub, Switchboard plugin and Dispatch plugin together. On the board host, use the existing daemon home and the same plugin IDs. Back up the board and plugin sources first. For directory installs replace the source files, then run `paseo plugin reload paseo-switchboard` and `paseo plugin reload paseo-dispatch`. Do not install a second board. Keep that daemon running and the Switchboard host paired and unpaused. Both plugin versions must support the private phone lease file. During an upgrade a mismatched host may stop syncing until both plugins are reloaded.
+
+1. Set up [the master passkey](#one-master-passkey) once. Use the same HTTPS hostname on the phone. The proxy must forward the whole origin, including cookies and POST requests on `/dispatch/api/` and `/api/dispatch`, without caching.
+2. Visit **/dispatch/**. On iPhone use **Share → Add to Home Screen**. On Android use **Install Dispatch** or the browser’s install menu. Open the installed app before signing in with the master passkey. This app has its own key and registration. In strict mode compare the phone fingerprint and approve the new Dispatch browser in **Manage hub**.
+3. In the original Dispatch plugin open **Project settings → Phone access**. Enter the fingerprint shown on the phone. Choose the projects this phone may read and edit. Optionally enable **Allow existing agent assignments**. Choose **Authorize phone**. This replaces the previous phone and does not include future projects.
+4. Compare the host fingerprint on the phone with **Switchboard → Network → Host fingerprint**. Only connect on a match. Enable notifications in Dispatch settings for generic inbox alerts. The app needs neither a project mapping nor a running Paseo client on the phone.
+5. **Answer** saves the answer and returns the item to Tasks. **Reply & assign** or **Assign** requires explicit confirmation and a connected project agent. It sends a fixed assignment with the item ID, never a custom prompt or new-agent settings. Marking an item handled does not merge or deploy anything.
+
+The installed app listens on `/dispatch/api/watch` with its own session cookies. Forward WebSocket upgrades with the original Origin and Host. Only change hints and heartbeats travel over this connection. If upgrades fail, the app reconnects with backoff and checks for changes every eight seconds while visible. This fallback never resends edits.
+
+The host exports selected projects to a private local phone folder. The Hub keeps only the latest encrypted snapshot in memory with a 12-second lease and accepts one pending encrypted edit per board. Keep snapshots below 6 MB. Browser storage holds a non-exportable device key, not the board. No offline edits or automatic retries. Allow all, normal browser pairing, project grants and agent access do not grant this channel.
+
+Use **Phone access → Revoke phone** to stop local publication. The next host poll withdraws the lease. To cut off Hub access immediately, revoke the Dispatch browser in **Manage hub**. Removing the master passkey revokes all its browsers. For a replacement host or a lost phone, revoke the old browser and repeat pairing with a new device key.
+
+### Legacy Switchboard inbox sharing
+
+These controls apply only to the optional project-sharing variant of Dispatch, not the standalone phone app. Do not enable snapshot sharing for a private phone board.
+
+Use a Dispatch build with the sharing controls. Use it on the same daemon as Switchboard. For a new installation, extract it and run `paseo plugin add "$PWD/paseo-dispatch"`. For a directory-backed installation, back up the existing source and board before updating its files, then run `paseo plugin reload paseo-dispatch`. Don't add a duplicate ID.
 
 1. In **Dispatch → Project settings → Project access**, select the project, copy its **Project ID** and turn on **Publish snapshots**. This shares tasks, decisions, links and recent history. Agent tools are controlled separately.
 2. In **Switchboard → Project settings → Access → Edit access**, enter that Dispatch ID and save. In strict mode, also enable **Outbound** for the browser's owner address and choose **Custom** or **Full** on the host.
 3. To allow changes, enable **Accept owner actions** in Dispatch. In strict mode, grant both devices full access, enable **Inbound** for the browser and turn on **Allow done and answer** in Switchboard.
 4. **Answer** records the note and returns the item to Tasks without prompting an agent. **Mark done** closes it in Dispatch. Neither merges code or deploys anything. Wait for the source to confirm. If the item changed, review its current revision before retrying.
 
-**Dispatch itself** runs inside Paseo. Connect the iPhone or Mac Paseo client to the daemon that holds the board. Use `paseo daemon pair` on that daemon and the pairing link or QR code in Paseo. This is separate from a Switchboard pairing code.
+**The original Dispatch plugin** runs inside Paseo. Connect the iPhone or Mac Paseo client to the daemon that holds the board. Use `paseo daemon pair` on that daemon and the pairing link or QR code in Paseo. This is separate from a Switchboard pairing code.
 
 ## Access and recovery
 
@@ -275,6 +293,6 @@ Unchanged polls and socket checks update presence at most once per device per 30
 
 ## Build from source
 
-Use Go 1.27.5. Run `go test ./...`, `go vet ./...` and `scripts/build.sh`. This produces all six targets under `dist/` and supplies the binaries for Docker. Run `node --test tests/routing.test.mjs` with Node 24. With Playwright and Chromium installed, run `NODE_PATH=$(npm root -g) node web-tests/browser.cjs` for the synthetic browser checks and `NODE_PATH=$(npm root -g) node web-tests/master.cjs` for passkey sign-in. To package a release, run `scripts/package.sh /path/to/new-output ../paseo-switchboard` after building. Pass a compatible Dispatch checkout as the third argument for its optional ZIP.
+Use Go 1.27.5. Run `go test ./...`, `go vet ./...` and `scripts/build.sh`. This produces all six targets under `dist/` and supplies the binaries for Docker. Run `node --test tests/routing.test.mjs` with Node 24. With Playwright and Chromium installed, run `NODE_PATH=$(npm root -g) node web-tests/browser.cjs` for the synthetic browser checks and `NODE_PATH=$(npm root -g) node web-tests/master.cjs` for passkey sign-in. For the standalone phone test use `NODE_PATH="$(npm root -g):$(npm root -g)/@getpaseo/cli/node_modules" node web-tests/dispatch.cjs` with the Paseo CLI, Chromium and sibling plugin worktrees. It creates disposable daemon homes and uses only loopback. To package a release, run `scripts/package.sh /path/to/new-output ../paseo-switchboard` after building. Pass a compatible Dispatch checkout as the third argument for its optional ZIP.
 
 Run `pwsh -NoProfile -File tests/setup.test.ps1` to check Windows architecture selection. On Linux, run `sh tests/install.sh /path/to/new-output` with PowerShell and util-linux installed to test the two download commands against the local release.

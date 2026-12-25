@@ -10,11 +10,12 @@ import (
 )
 
 type pairing struct {
-	Code  string `json:"code"`
-	Proof string `json:"proof"`
-	Name  string `json:"name"`
-	Kind  string `json:"kind"`
-	Key   string `json:"key"`
+	dispatch bool
+	Code     string `json:"code"`
+	Proof    string `json:"proof"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Key      string `json:"key"`
 }
 
 func (h *Hub) rate() bool {
@@ -30,6 +31,9 @@ func (h *Hub) rate() bool {
 	return true
 }
 func (h *Hub) pair(tx *sql.Tx, r pairing) (any, error) {
+	if r.dispatch && r.Proof == "" {
+		return nil, denied
+	}
 	if r.Proof == "" && !h.rate() {
 		return nil, &problem{429, "Wait a minute before pairing again."}
 	}
@@ -78,6 +82,7 @@ func (h *Hub) pair(tx *sql.Tx, r pairing) (any, error) {
 	if r.Proof != "" {
 		label = "Master sign-in: "
 		d.Master = true
+		d.Dispatch = r.dispatch
 		result["session"] = d.newSession()
 	}
 	if strict && !d.Admin {

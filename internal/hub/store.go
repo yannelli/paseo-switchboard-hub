@@ -51,6 +51,7 @@ type Hub struct {
 	auth            *wa.WebAuthn
 	private, public string
 	mu              sync.Mutex
+	dispatch        map[string]*dispatchLease
 	watchers        map[string]map[chan bool]bool
 	attempts        []time.Time
 	logs            hubLogs
@@ -86,6 +87,8 @@ type device struct {
 	Admin         bool
 	Master        bool
 	MasterSession bool
+	DispatchHost  string            `json:",omitempty"`
+	Dispatch      bool              `json:",omitempty"`
 	Overrides     map[string]string `json:",omitempty"`
 	allowAll      bool
 	allowlists    map[string]bool
@@ -288,7 +291,11 @@ func (h *Hub) authenticate(tx *sql.Tx, token, session string, unlock bool) (*dev
 	if err := checkEnabled(tx); err != nil {
 		return nil, err
 	}
-	return h.identity(tx, token, session, unlock)
+	d, err := h.identity(tx, token, session, unlock)
+	if err == nil && d.Dispatch {
+		return nil, denied
+	}
+	return d, err
 }
 
 func (h *Hub) identity(tx *sql.Tx, token, session string, unlock bool) (*device, error) {

@@ -88,7 +88,7 @@ func projectNames(tx *sql.Tx) ([]string, error) {
 
 // Keep strict grants separate from exceptions made in Allow all.
 func (d *device) grant(name string) string {
-	if !slug.MatchString(name) {
+	if d.Dispatch || !slug.MatchString(name) {
 		return ""
 	}
 	if !d.allowAll {
@@ -108,6 +108,9 @@ func (d *device) grant(name string) string {
 }
 
 func (d *device) access(names []string) map[string]string {
+	if d.Dispatch {
+		return map[string]string{}
+	}
 	if !d.allowAll || d.Status == "revoked" || d.Status == "pending" {
 		return d.Projects
 	}
