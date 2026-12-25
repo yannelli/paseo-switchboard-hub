@@ -22,6 +22,8 @@ import (
 )
 
 const (
+	hubURL      = "https://api.github.com/repos/yannelli/paseo-switchboard-hub/releases/latest"
+	hubRoot     = "https://github.com/yannelli/paseo-switchboard-hub/releases/"
 	latestURL   = "https://api.github.com/repos/yannelli/paseo-switchboard/releases/latest"
 	releaseRoot = "https://github.com/yannelli/paseo-switchboard/releases/"
 	pluginZip   = pluginID + ".zip"
@@ -37,7 +39,7 @@ type release struct {
 
 func fetchRelease(ctx context.Context, transport http.RoundTripper, location string, limit int64) ([]byte, error) {
 	client := http.Client{Transport: transport, Timeout: 45 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if location == latestURL || len(via) != 1 || r.URL.Scheme != "https" || r.URL.Host != "release-assets.githubusercontent.com" || r.URL.User != nil {
+		if location == latestURL || location == hubURL || len(via) != 1 || r.URL.Scheme != "https" || r.URL.Host != "release-assets.githubusercontent.com" || r.URL.User != nil {
 			return badRelease
 		}
 		return nil
@@ -46,7 +48,7 @@ func fetchRelease(ctx context.Context, transport http.RoundTripper, location str
 	if err != nil {
 		return nil, err
 	}
-	if location == latestURL {
+	if location == latestURL || location == hubURL {
 		req.Header.Set("Accept", "application/vnd.github+json")
 	}
 	res, err := client.Do(req)
@@ -65,7 +67,11 @@ func fetchRelease(ctx context.Context, transport http.RoundTripper, location str
 }
 
 func latestPlugin(ctx context.Context, transport http.RoundTripper) (release, error) {
-	raw, err := fetchRelease(ctx, transport, latestURL, 1<<20)
+	return latestAsset(ctx, transport, latestURL, releaseRoot, pluginZip, maxArchive)
+}
+
+func latestAsset(ctx context.Context, transport http.RoundTripper, api, root, name string, limit int64) (release, error) {
+	raw, err := fetchRelease(ctx, transport, api, 1<<20)
 	if err != nil {
 		return release{}, err
 	}
@@ -80,17 +86,17 @@ func latestPlugin(ctx context.Context, transport http.RoundTripper) (release, er
 		}
 	}
 	if json.Unmarshal(raw, &meta) != nil || meta.Draft == nil || *meta.Draft || meta.Prerelease == nil || *meta.Prerelease ||
-		!strings.HasPrefix(meta.Tag, "v") || !update.Stable.MatchString(meta.Tag[1:]) || meta.HTML != releaseRoot+"tag/"+meta.Tag {
+		!strings.HasPrefix(meta.Tag, "v") || !update.Stable.MatchString(meta.Tag[1:]) || meta.HTML != root+"tag/"+meta.Tag {
 		return release{}, badRelease
 	}
 	var r release
 	for _, a := range meta.Assets {
-		if a.Name != pluginZip {
+		if a.Name != name {
 			continue
 		}
 		digest, ok := strings.CutPrefix(a.Digest, "sha256:")
-		if r.version != "" || a.State != "uploaded" || !ok || !update.Digest.MatchString(digest) || a.Size < 1 || a.Size > maxArchive ||
-			a.URL != releaseRoot+"download/"+meta.Tag+"/"+pluginZip {
+		if r.version != "" || a.State != "uploaded" || !ok || !update.Digest.MatchString(digest) || a.Size < 1 || a.Size > limit ||
+			a.URL != root+"download/"+meta.Tag+"/"+name {
 			return release{}, badRelease
 		}
 		r = release{meta.Tag[1:], digest, a.Size}
@@ -151,6 +157,9 @@ func (r release) stage(ctx context.Context, transport http.RoundTripper, stage s
 		if left < 0 {
 			return badRelease
 		}
+		if !filepath.IsLocal(name) {
+			return badRelease
+		}
 		dst := filepath.Join(stage, name)
 		if err = os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
 			return err
@@ -161,6 +170,9 @@ func (r release) stage(ctx context.Context, transport http.RoundTripper, stage s
 		}
 		_, err = out.Write(data)
 		if err = errors.Join(err, out.Sync(), out.Close()); err != nil {
+			return err
+		}
+		if err = markDownload(dst); err != nil {
 			return err
 		}
 	}

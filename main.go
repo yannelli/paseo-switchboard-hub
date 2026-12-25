@@ -66,8 +66,8 @@ func run() (resultErr error) {
   switchboard install [KIT]    Guided installation and management
   switchboard upgrade [KIT]    Update installed components
   switchboard repair [KIT]     Repair installed components
-  switchboard updates enroll|run|disable|recover
-                               Local Linux plugin maintenance
+  switchboard updates enroll|start|run|disable|recover
+                               Local plugin maintenance
   switchboard start|stop       Manage the background hub
   switchboard edge [URL HTTP]  Prepare Cloudflare, Caddy or nginx
   switchboard tunnel FILE      Run cloudflared with a private token file

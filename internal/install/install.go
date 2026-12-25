@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -33,12 +34,25 @@ func Launch(root, action string) error {
 	if err != nil {
 		return err
 	}
-	w := wizard{root: root, exe: exe, in: os.Stdin, out: os.Stdout, run: (*exec.Cmd).Run, checkPort: checkPort}
+	w := wizard{root: root, exe: exe, in: os.Stdin, out: os.Stdout, run: runInstallerCommand, checkPort: checkPort}
 	if action != "install" {
 		w.mode = action
 		return w.maintain()
 	}
 	return w.start()
+}
+
+func runInstallerCommand(c *exec.Cmd) error {
+	if runtime.GOOS == "windows" && c.Args[0] == "paseo" {
+		cli, prefix, err := localPaseo()
+		if err != nil {
+			return err
+		}
+		cmd := exec.Command(cli, append(prefix, c.Args[1:]...)...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Stdin, c.Stdout, c.Stderr
+		return cmd.Run()
+	}
+	return c.Run()
 }
 
 func (w *wizard) start() error {
@@ -53,6 +67,9 @@ func (w *wizard) start() error {
   7  Manage a server
   8  Upgrade this installation
   9  Repair this installation
+  10 Enroll and start plugin updates
+  11 Start enrolled plugin updates
+  12 Disable plugin updates
   0  Exit
 Choose a role`, "")
 	if err != nil {
@@ -61,6 +78,16 @@ Choose a role`, "")
 	switch role {
 	case "0":
 		return nil
+	case "10", "11", "12":
+		if role == "10" {
+			if err := w.exec(w.exe, "updates", "enroll"); err != nil {
+				return err
+			}
+		}
+		if role == "12" {
+			return w.exec(w.exe, "updates", "disable")
+		}
+		return w.exec(w.exe, "updates", "start")
 	case "8", "9":
 		w.mode = map[string]string{"8": "upgrade", "9": "repair"}[role]
 		return w.maintain()

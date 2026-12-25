@@ -1,5 +1,3 @@
-//go:build linux
-
 package install
 
 import (
@@ -16,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -27,18 +26,21 @@ import (
 const fixtureOrigin = "http://127.0.0.1:18181"
 
 type lab struct {
-	t              *testing.T
-	w              worker
-	h              *hub.Hub
-	release        *releaseFixture
-	host           pairing
-	reloads        int
-	fail, required bool
+	t                         *testing.T
+	w                         worker
+	h                         *hub.Hub
+	release                   *releaseFixture
+	host                      pairing
+	reloads                   int
+	fail, required, unhealthy bool
 }
 
 func (l *lab) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Host != "127.0.0.1:18181" {
 		return l.release.RoundTrip(r)
+	}
+	if l.unhealthy && r.URL.Path == "/health" {
+		return nil, errors.New("health failed")
 	}
 	out := httptest.NewRecorder()
 	l.h.Handler(nil).ServeHTTP(out, r)
@@ -160,6 +162,12 @@ func (l *lab) run(op, want string) {
 func TestPluginLifecycle(t *testing.T) {
 	l := setupLab(t)
 	l.run("check", "checked")
+	l.release.hubVersion = "999.0.0"
+	l.run("install", "hub-first")
+	l.release.hubVersion = hub.Version
+	l.unhealthy = true
+	l.run("install", "hub-first")
+	l.unhealthy = false
 	l.required = true
 	l.run("install", "unmanaged")
 	l.required = false
@@ -202,11 +210,13 @@ func TestPluginRecovery(t *testing.T) {
 	if v, e := w.managed(); e != nil || v != "1.9.0" {
 		t.Fatal(v, e)
 	}
-	if e := os.Symlink(w.consent(), filepath.Join(w.dst(), "link")); e != nil {
-		t.Fatal(e)
-	}
-	if _, e := w.managed(); e == nil {
-		t.Fatal("symlink")
+	if runtime.GOOS != "windows" {
+		if e := os.Symlink(w.consent(), filepath.Join(w.dst(), "link")); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := w.managed(); e == nil {
+			t.Fatal("symlink")
+		}
 	}
 	if e := os.Remove(w.consent()); e != nil {
 		t.Fatal(e)

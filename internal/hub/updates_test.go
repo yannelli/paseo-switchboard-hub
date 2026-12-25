@@ -113,6 +113,34 @@ func TestUpdatePolicy(t *testing.T) {
 		t.Fatal("demoted admin")
 	}
 }
+func TestUpdaterPlatforms(t *testing.T) {
+	for _, platform := range []string{"linux", "win32", "darwin", "manual", "unknown"} {
+		t.Run(platform, func(t *testing.T) {
+			f := newFleet(t)
+			want := 200
+			if platform == "unknown" {
+				want = 400
+			}
+			f.post("one", "update-version", update.Version{Version: "1.2.3", Boot: "test-start", Platform: platform}, want)
+			if want != 200 {
+				return
+			}
+			if platform == "manual" {
+				f.post("one", "update-poll", update.Report{Enrollment: "generation"}, 403)
+				return
+			}
+			f.poll("one")
+			f.start("install", "two", "one")
+			if j := f.poll("one"); j.Operation != "install" {
+				t.Fatal(j)
+			}
+			if j := f.poll("two"); j.Job != "" {
+				t.Fatal("concurrent canary")
+			}
+		})
+	}
+}
+
 func TestUpdateRestart(t *testing.T) {
 	dir := t.TempDir()
 	t.Run("queue", func(t *testing.T) { fleetAt(t, dir).start("check", "two") })

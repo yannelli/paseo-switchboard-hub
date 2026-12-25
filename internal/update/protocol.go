@@ -14,7 +14,7 @@ type Report struct {
 	Enrollment, Job, Phase, Latest, Digest string
 }
 type Reply struct {
-	Job, Operation string
-	Expires        int64
-	Version, Boot  string
+	Job, Operation     string
+	Expires            int64
+	Version, Boot, Hub string
 }

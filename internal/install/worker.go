@@ -1,5 +1,3 @@
-//go:build linux
-
 package install
 
 import (
@@ -11,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"time"
 
@@ -84,6 +83,30 @@ func (w *worker) tick() error {
 	return errors.Join(err, ack)
 }
 
+func (w *worker) hubReady(ctx context.Context, version string) error {
+	release, err := latestAsset(ctx, w.transport, hubURL, hubRoot, "switchboard-setup.zip", 512<<20)
+	if err != nil {
+		return err
+	}
+	if !update.Stable.MatchString(version) || newer(release.version, version) {
+		return errors.New("upgrade the hub first")
+	}
+	client := http.Client{Transport: w.transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.owner.URL+"/health", nil)
+	if err != nil {
+		return err
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNoContent {
+		return errors.New("hub health check failed")
+	}
+	return nil
+}
+
 func (w *worker) apply(ctx context.Context, j update.Reply) (string, error) {
 	current, err := w.managed()
 	if err != nil || current != j.Version || j.Boot == "" {
@@ -91,6 +114,11 @@ func (w *worker) apply(ctx context.Context, j update.Reply) (string, error) {
 	}
 	if err = w.registered(true); err != nil {
 		return "unmanaged", err
+	}
+	if j.Operation == "install" {
+		if err = w.hubReady(ctx, j.Hub); err != nil {
+			return "hub-first", err
+		}
 	}
 	r, err := latestPlugin(ctx, w.transport)
 	if err != nil {
@@ -114,6 +142,9 @@ func (w *worker) apply(ctx context.Context, j update.Reply) (string, error) {
 		return "repair", err
 	}
 	if err = r.stage(ctx, w.transport, w.active()); err != nil {
+		return "integrity", errors.Join(err, os.RemoveAll(w.active()))
+	}
+	if err = checkTree(filepath.Join(w.active(), pluginID)); err != nil {
 		return "integrity", errors.Join(err, os.RemoveAll(w.active()))
 	}
 	if err = w.registered(true); err != nil {

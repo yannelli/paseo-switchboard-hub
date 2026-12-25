@@ -13,8 +13,8 @@ import (
 )
 
 type releaseFixture struct {
-	data           []byte
-	meta, redirect string
+	data                       []byte
+	meta, redirect, hubVersion string
 }
 
 func fixtureRelease(t *testing.T, extra string) *releaseFixture {
@@ -46,6 +46,12 @@ func (f *releaseFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	res := &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(f.data)), Request: r}
 	switch r.URL.String() {
+	case hubURL:
+		version := f.hubVersion
+		if version == "" {
+			version = "0.0.1"
+		}
+		res.Body = io.NopCloser(strings.NewReader(strings.NewReplacer(releaseRoot, hubRoot, pluginZip, "switchboard-setup.zip", "v1.10.0", "v"+version).Replace(f.meta)))
 	case latestURL:
 		res.Body = io.NopCloser(strings.NewReader(f.meta))
 	case releaseRoot + "download/v1.10.0/" + pluginZip:

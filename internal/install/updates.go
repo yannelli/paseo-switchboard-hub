@@ -1,5 +1,3 @@
-//go:build linux
-
 package install
 
 import (
@@ -13,30 +11,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/yannelli/paseo-switchboard-hub/internal/update"
-	"golang.org/x/sys/unix"
 )
 
-var unmanaged = errors.New("use a private non-root Linux wizard installation and an enabled local plugin; run setup or repair locally")
+var unmanaged = errors.New("use a private non-elevated wizard installation and an enabled local plugin; run setup or repair locally")
 var interrupted = errors.New("interrupted update: inspect update-active and run updates recover locally")
 
 type pairing struct{ ID, URL, Token, Kind string }
 type enrollment struct{ ID, URL, Generation string }
-
-func ownerFile(path string, dir, private bool) error {
-	s, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if dir != s.IsDir() || !dir && !s.Mode().IsRegular() || s.Mode().Perm()&0022 != 0 ||
-		private && s.Mode().Perm()&0077 != 0 || int(s.Sys().(*syscall.Stat_t).Uid) != os.Getuid() {
-		return unmanaged
-	}
-	return nil
-}
 
 func privateJSON(path string, v any) error {
 	if err := ownerFile(path, false, true); err != nil {
@@ -147,19 +131,21 @@ func (w *worker) enroll(prompt *wizard) error {
 	if err = errors.Join(json.NewEncoder(f).Encode(w.owner), f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	fmt.Println("Enrolled locally. Start updates run under this account.")
+	fmt.Fprintln(prompt.out, "Enrolled locally.")
 	return nil
 }
 
+const updateUsage = "use updates enroll, start, run, disable or recover"
+
 func Updates(args []string) error {
 	if len(args) != 1 {
-		return errors.New("use updates enroll, run, disable or recover")
+		return errors.New(updateUsage)
 	}
 	tools, err := toolsDir()
 	if err != nil {
 		return err
 	}
-	if os.Getuid() == 0 || os.Geteuid() != os.Getuid() || os.Getenv("PASEO_HOST") != "" || os.Getenv("SWITCHBOARD_CONTAINER") != "" {
+	if !standardAccount() || os.Getenv("PASEO_HOST") != "" || os.Getenv("SWITCHBOARD_CONTAINER") != "" {
 		return unmanaged
 	}
 	if err = ownerFile(tools, true, true); err != nil {
@@ -188,20 +174,28 @@ func Updates(args []string) error {
 		_, err = w.send(context.Background(), p, update.Report{Phase: "disabled"})
 		return err
 	}
-	dir, err := os.Open(tools)
+	if args[0] == "start" {
+		if err = privateJSON(w.consent(), &w.owner); err != nil {
+			return fmt.Errorf("enroll locally first: %w", err)
+		}
+		if _, err = w.authorize(); err != nil {
+			return err
+		}
+		return w.background()
+	}
+	lock, err := lockUpdater(tools)
+	if err != nil {
+		return fmt.Errorf("stop the other updater: %w", err)
+	}
+	defer lock.Close()
+	cli, prefix, err := localPaseo()
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
-	if err = unix.Flock(int(dir.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		return fmt.Errorf("stop the other updater: %w", err)
-	}
-	cli, err := exec.LookPath("paseo")
-	if err != nil || !filepath.IsAbs(cli) {
-		return unmanaged
-	}
 	w.cli = func(ctx context.Context, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, cli, append(args, "--home", home)...).Output()
+		cmd := exec.CommandContext(ctx, cli, append(append(prefix, args...), "--home", home)...)
+		cmd.Dir = tools
+		return cmd.Output()
 	}
 	active, err := exists(w.active())
 	if err != nil {
@@ -220,6 +214,18 @@ func Updates(args []string) error {
 		if err = privateJSON(w.consent(), &w.owner); err != nil {
 			return fmt.Errorf("enroll locally first: %w", err)
 		}
+		if _, err = w.authorize(); err != nil {
+			return err
+		}
+		if _, err = w.managed(); err != nil {
+			return err
+		}
+		if err = w.registered(true); err != nil {
+			return err
+		}
+		if err = w.started(); err != nil {
+			return err
+		}
 		for {
 			if _, err = w.authorize(); err != nil {
 				return err
@@ -233,6 +239,6 @@ func Updates(args []string) error {
 			time.Sleep(15 * time.Second)
 		}
 	default:
-		return errors.New("use updates enroll, run, disable or recover")
+		return errors.New(updateUsage)
 	}
 }

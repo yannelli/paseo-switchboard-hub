@@ -191,7 +191,7 @@ func (h *Hub) scheduleUpdate(m *management) (any, error) {
 					return denied
 				}
 				var enrollment string
-				e = tx.QueryRow("SELECT enrollment FROM update_nodes WHERE id=? AND platform='linux' AND enrollment!=''", id).Scan(&enrollment)
+				e = tx.QueryRow("SELECT enrollment FROM update_nodes WHERE id=? AND platform IN ('linux','darwin','win32') AND enrollment!=''", id).Scan(&enrollment)
 				if errors.Is(e, sql.ErrNoRows) {
 					return updateConflict
 				}

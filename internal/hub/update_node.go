@@ -16,21 +16,21 @@ func nodeUpdate(tx *sql.Tx, d *device, op string, r *http.Request) (any, error) 
 	if op == "update-version" {
 		var v update.Version
 		if decode(r, &v) != nil || !update.Stable.MatchString(v.Version) || !opaque.MatchString(v.Boot) ||
-			v.Platform != "linux" && v.Platform != "manual" {
+			v.Platform != "linux" && v.Platform != "darwin" && v.Platform != "win32" && v.Platform != "manual" {
 			return nil, invalid
 		}
 		_, err := tx.Exec(`INSERT INTO update_nodes(id,version,boot,platform) VALUES(?,?,?,?)
    ON CONFLICT(id) DO UPDATE SET version=excluded.version,boot=excluded.boot,platform=excluded.platform,
-   enrollment=CASE WHEN excluded.platform='linux' THEN enrollment ELSE '' END`, d.ID, v.Version, v.Boot, v.Platform)
+   enrollment=CASE WHEN excluded.platform=update_nodes.platform AND excluded.platform!='manual' THEN enrollment ELSE '' END`, d.ID, v.Version, v.Boot, v.Platform)
 		return nil, err
 	}
 	var p update.Report
 	if decode(r, &p) != nil || !opaque.MatchString(p.Enrollment) {
 		return nil, invalid
 	}
-	var out update.Reply
+	out := update.Reply{Hub: Version}
 	var epoch string
-	err := tx.QueryRow("SELECT version,boot,enrollment FROM update_nodes WHERE id=? AND platform='linux'", d.ID).Scan(&out.Version, &out.Boot, &epoch)
+	err := tx.QueryRow("SELECT version,boot,enrollment FROM update_nodes WHERE id=? AND platform IN ('linux','darwin','win32')", d.ID).Scan(&out.Version, &out.Boot, &epoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, denied
 	}
@@ -111,7 +111,7 @@ func (b *rollout) progress(j *updateJob, p update.Report, v update.Reply) error 
 		return invalid
 	}
 	switch p.Phase {
-	case "metadata", "integrity", "unmanaged", "failed", "rollback", "repair":
+	case "hub-first", "metadata", "integrity", "unmanaged", "failed", "rollback", "repair":
 		if p.Latest != "" || p.Digest != "" {
 			return invalid
 		}
