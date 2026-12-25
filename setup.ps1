@@ -1,5 +1,15 @@
 & {
     $ErrorActionPreference = 'Stop'
+    # Binding errors on this nested block can leave pwsh -File with exit code 0.
+    $Mode = switch ($args.Count) {
+        0 { 'install' }
+        1 { $args[0] }
+        2 { if ($args[0] -eq '-Mode') { $args[1] } }
+    }
+    if ($Mode -notin 'install', 'upgrade', 'repair') {
+        throw 'Choose install, upgrade or repair.'
+    }
+    $Mode = $Mode.ToLowerInvariant()
 
     function Get-WindowsTarget($Machine, $Native, $Process) {
         # A 32-bit shell or an emulated x64 shell can report the wrong CPU.
@@ -18,13 +28,13 @@
             $target = Get-WindowsTarget $cpu $env:PROCESSOR_ARCHITEW6432 $env:PROCESSOR_ARCHITECTURE
             $exe = Join-Path $Kit "dist/windows-$target/switchboard.exe"
         } else {
-            & /bin/sh (Join-Path $Kit 'setup.sh')
+            & /bin/sh (Join-Path $Kit 'setup.sh') $Mode
             return
         }
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw 'Extract the full setup ZIP first.'
         }
-        & $exe install $Kit
+        & $exe $Mode $Kit
     }
 
     # Running the file uses the extracted kit. A pasted irm | iex has no script directory.
@@ -56,11 +66,11 @@
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
         Start-Switchboard (Join-Path $tmp 'switchboard')
-        if ($LASTEXITCODE -ne 0) { throw "Switchboard setup exited with code $LASTEXITCODE." }
+        if ($LASTEXITCODE -ne 0) { throw "Switchboard $Mode exited with code $LASTEXITCODE." }
     } finally {
         if ($PSVersionTable.PSVersion.Major -lt 6) {
             [Net.ServicePointManager]::SecurityProtocol = $protocol
         }
         Remove-Item -LiteralPath $tmp -Recurse -Force
     }
-}
+} @args

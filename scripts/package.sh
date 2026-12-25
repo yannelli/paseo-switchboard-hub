@@ -11,7 +11,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 kit=$tmp/switchboard
 mkdir -p "$kit"
-cp setup.sh setup.ps1 README.md compose.yaml Dockerfile .dockerignore "$kit/"
+cp setup.sh upgrade.sh repair.sh setup.command upgrade.command repair.command setup.ps1 setup.cmd upgrade.cmd repair.cmd README.md compose.yaml Dockerfile .dockerignore "$kit/"
 mkdir -p "$kit/docker/data"
 cp docker/data/.keep "$kit/docker/data/"
 printf 'Hub %s\nPlugin %s\n' "$(git rev-parse HEAD)" "$(git -C "$plugin" rev-parse HEAD)" > "$kit/COMMITS.txt"

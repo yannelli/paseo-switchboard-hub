@@ -12,6 +12,12 @@ download() {
 }
 
 main() {
+  mode=${1-install}
+  [ "$#" -le 1 ] || fail "Choose install, upgrade or repair."
+  case "$mode" in
+    install|upgrade|repair) ;;
+    *) fail "Choose install, upgrade or repair." ;;
+  esac
   command -v curl >/dev/null || fail "Install curl first."
   command -v unzip >/dev/null || fail "Install unzip first."
   if command -v sha256sum >/dev/null; then
@@ -34,7 +40,14 @@ main() {
   actual=$(hash < "$tmp/switchboard-setup.zip")
   [ "${actual%% *}" = "$expected" ] || fail "Switchboard checksum mismatch. Setup stopped."
   unzip -q "$tmp/switchboard-setup.zip" -d "$tmp"
-  sh "$tmp/switchboard/setup.sh" </dev/tty
+  sh "$tmp/switchboard/setup.sh" "$mode"
 }
 
-main
+# Only curl | sh consumes stdin. A file can receive answers on stdin.
+case $- in
+  *s*)
+    ( : </dev/tty ) 2>/dev/null || fail "Open an interactive terminal first."
+    main "$@" </dev/tty
+    ;;
+  *) main "$@" ;;
+esac

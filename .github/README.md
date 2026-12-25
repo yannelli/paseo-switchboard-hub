@@ -20,6 +20,8 @@ irm https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main/setup.
 curl -fsSL https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main/install.sh | sh
 ```
 
-Choose **1** for a native server, Docker Compose or Proxmox LXC. Run the same command on each Paseo host and choose **3** for the plugin.
+Choose **1** for the hub, **2** for the Paseo plugin or **3** for both. You can pair the host during setup.
+
+Already installed? Use the [upgrade or repair launcher](../README.md#upgrade-an-existing-installation) in the new kit. Upgrading from 0.2.x switches paired devices to Allow all.
 
 [Pair a device](../README.md#pair-a-device) · [Cloudflare or reverse proxy](../README.md#cloudflare-or-reverse-proxy) · [Install on iPhone](../README.md#iphone-or-ipad)

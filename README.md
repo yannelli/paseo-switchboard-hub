@@ -18,31 +18,49 @@ irm https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main/setup.
 curl -fsSL https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main/install.sh | sh
 ```
 
-**Offline setup**
+**Using the setup ZIP**
 
-[Download the setup ZIP](https://github.com/yannelli/paseo-switchboard-hub/releases/latest/download/switchboard-setup.zip). Check the file against **SHA256SUMS** on the [release page](https://github.com/yannelli/paseo-switchboard-hub/releases/latest). Extract it and open a terminal in the **switchboard** folder.
+[Download the complete kit](https://github.com/yannelli/paseo-switchboard-hub/releases/latest/download/switchboard-setup.zip) and compare its SHA-256 with [SHA256SUMS](https://github.com/yannelli/paseo-switchboard-hub/releases/latest/download/SHA256SUMS). Extract the whole ZIP. Open the **switchboard** folder and run the file for your system.
 
-- **macOS, Linux or Proxmox:** `sh setup.sh`
-- **Windows PowerShell:** `.\setup.ps1`. If scripts are restricted, run `.\dist\windows-amd64\switchboard.exe install` or use `windows-arm64` on ARM.
+| System | Install | Upgrade | Repair |
+| --- | --- | --- | --- |
+| Windows | `setup.cmd` | `upgrade.cmd` | `repair.cmd` |
+| macOS | `setup.command` | `upgrade.command` | `repair.command` |
+| Linux or Proxmox | `sh setup.sh` | `sh upgrade.sh` | `sh repair.sh` |
+
+The launchers use the files in that kit. On Windows the CMD files run the native executable without PowerShell. You can also use `.\setup.ps1`, `.\setup.ps1 upgrade` or `.\setup.ps1 repair`. On macOS you can use the Linux commands in Terminal. The kit includes both CPU builds for each OS, the plugin and Docker files. Individual binary archives don't include the plugin or launchers.
 
 ### Choose a role
 
-1. **Install a server** → Native, Docker Compose or Proxmox LXC. Native installs to `~/.switchboard-tools/bin`. It keeps the existing configuration and won't overwrite the binary.
-2. **Manage a server** → choose the same deployment. Use this to open the console or check status, back up or start the service.
-3. **Install the Paseo plugin** → review the trusted code before typing `TRUST`. Run on the daemon computer with the local Paseo CLI. Files stay under `~/.switchboard-tools/paseo-switchboard`.
-4. **Browser, iOS and macOS** → connect to an existing hub. There's no server to install on a phone.
-5. **Owner SSH terminal** → open a terminal using a host you already trust.
-6. **Upgrade the Paseo plugin** → replace a wizard installation and reload it on this daemon.
+1. **Switchboard Hub server**: Choose Native, Docker Compose or Proxmox LXC. The hub needs no Paseo installation.
+2. **Switchboard plugin for Paseo**: Run on the computer running the daemon. Review the plugin before typing `TRUST`. It runs with the daemon's OS permissions.
+3. **Both**: Install the hub and plugin on this computer. The native hub starts in the background. For containers, the plugin runs on the computer running the wizard, not inside the container.
 
-The full kit works without fetching packages. It includes all six hub binaries, the plugin and Docker build files. Keep it for container management. The smaller individual archives contain only the selected executable. For a single binary, use the setup below.
+For the plugin, confirm the hub URL, pick a unique host name and enter the eight-digit admin code printed by the hub. For later hosts, get a pairing code in **Network → Manage hub → Pair device**. Press Enter at the code prompt to pair later. The URL must already work from the daemon. For a tunnel or proxy, finish its setup first.
+
+**Listen address** controls where the hub accepts connections. Keep `127.0.0.1:8787` for this machine or a local proxy. Enter `0.0.0.0` (default port 8787) or `0.0.0.0:9900` to listen on every IPv4 interface. Restrict that port to trusted clients or your proxy. **Hub URL** is what clients open. Use `http://localhost:9900` locally or an HTTPS hostname for other devices. Never enter `0.0.0.0` as the URL.
 
 ## Upgrade an existing installation
 
-Use the new kit on the same machines and accounts. Keep the same data directory, Compose project or guest ID.
+Extract the **new** kit and run **Upgrade** from the table above. Run it first on the hub computer and then on each separate Paseo computer. Use the original account and the same `SWITCHBOARD_DATA` and `PASEO_HOME` if customized. On a computer with both components, run it once. You don't need to pair again.
 
-1. **Hub:** Choose **Manage a server → your server type → update**. For Native, stop the hub first and restart it with the printed command. Native and Proxmox back up before updating. For Docker, run **backup** first. Update reuses the volume.
-2. **Paseo:** Choose **Upgrade the Paseo plugin** on each daemon. For a manual install, replace the files in the registered directory and run `paseo plugin reload paseo-switchboard`.
-3. Open **Switchboard → Network → Manage hub** on the oldest active Paseo host. It becomes the admin. If there was no active host, choose **pair-admin** under **Manage a server** to connect one.
+- **Native:** The wizard backs up before migration. It restarts a hub launched with `switchboard start`. Close an older foreground hub or stop an external service first. Restart that service afterward or use **Manage a server → Native → start**.
+- **Docker and Proxmox:** The wizard remembers new deployments. It backs up and updates the existing container or guest. For an older or ambiguous installation use **Manage a server → server type → update**, or set `SWITCHBOARD_PROJECT` to the Compose project or `SWITCHBOARD_CT` to the running guest ID. An explicit target updates that deployment only.
+- **Paseo plugin:** Leave the local daemon running. The wizard replaces the files in `~/.switchboard-tools/paseo-switchboard` and reloads the plugin. For manual installs, replace the files in the registered directory and run `paseo plugin reload paseo-switchboard`.
+
+To download and run the latest upgrade directly, use one command. Replace `upgrade` with `repair` for repairs.
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main/setup.ps1))) upgrade
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main/install.sh | sh -s -- upgrade
+```
+
+**Repair** reinstalls program files from the kit. It can replace a missing native executable and restore missing plugin files. If registration is gone, review the path and type `TRUST` to register it again. It won't enable a disabled plugin or recreate a lost database. Restore from a backup for data loss.
+
+After upgrading, open **Switchboard → Network → Manage hub** on the oldest active Paseo host. It becomes the admin. If there was no active host, choose **pair-admin** under **Manage a server** to connect one.
 
 **Upgrading from 0.2.x turns on Allow all once.** Previously limited devices get full project access. Current pairing requests connect automatically. Pairings, notes, messages, blocks, pauses and revocations stay in place. The hub saves your next access choice across restarts and updates. Strict mode restores the earlier explicit grants. Update both the hub and plugins for automatic routes and tools.
 
@@ -61,7 +79,7 @@ Use a machine that stays on. Pick the archive for **that machine**, not necessar
 Choose a setup mode with the arrow keys:
 
 - **Localhost** opens at `http://localhost:8787` on this machine only. Use it to try the inbox. It won't connect your iPhone.
-- **Cloudflare Tunnel** keeps the listener on loopback. Enter the public HTTPS hostname. Choose a dashboard or locally managed tunnel after review.
+- **Cloudflare Tunnel** defaults to a loopback listener. Enter the public HTTPS hostname. Choose a dashboard or locally managed tunnel after review.
 - **Reverse proxy / private HTTPS** uses an existing HTTPS endpoint. Enter the exact lowercase origin, such as `https://switchboard.example.com`, with no path. Keep the default listener if the proxy runs on the same machine.
 - **Automatic HTTPS** uses Let's Encrypt. It requires a DNS name pointing to this machine, inbound ports 80 and 443 and permission to bind both ports. Choose this only if you intend to expose the service.
 
@@ -91,7 +109,7 @@ From another device, check `curl -I https://switchboard.example.com/health` for 
 
 ### Docker Compose
 
-In the full setup kit, choose **Install a server → Docker Compose**. Use a local Docker engine running Linux containers. Confirm the project, loopback port and HTTPS origin. The installer builds, starts and configures the hub, then asks about your proxy. **Manage a server → Docker Compose** uses that project name for the console, status, backup, start, stop, restart or update. Update uses the new kit and reuses the data volume and published port. Back up first.
+In the full setup kit, choose **Switchboard Hub server → Docker Compose**. Use a local Docker engine running Linux containers. Confirm the project, published address and hub URL. Accept localhost for local use. With HTTPS, the installer also asks about your proxy. **Manage a server → Docker Compose** uses that project name for the console, status, backup, start, stop, restart or update. Update backs up first and keeps the data volume and published address.
 
 For a manual installation:
 
@@ -107,9 +125,9 @@ The image uses the included Linux binary for arm64 or amd64. The wizard asks for
 
 ### Proxmox LXC
 
-1. Download a matching Debian standard template in Proxmox VE. On the Proxmox node, extract the full kit. As root, run `sh setup.sh` and choose **Install a server → Proxmox LXC**.
+1. Download a matching Debian standard template in Proxmox VE. On the Proxmox node, extract the full kit. As root, run `sh setup.sh` and choose **Switchboard Hub server → Proxmox LXC**.
 2. Enter an unused CT ID, the downloaded template volume ID (see `pvesm list local --content vztmpl`), active storage and a Linux bridge with DHCP. Confirm the HTTPS origin and resources.
-3. The installer creates an unprivileged guest with two cores, 1 GiB RAM and an 8 GiB disk. It installs the binary and enables a non-root systemd service. Data lives under `/var/lib/switchboard`. The listener is inside the guest on loopback. Install the proxy or cloudflared there. Generated configuration stays under `/root` in that guest.
+3. The installer creates an unprivileged guest with two cores, 1 GiB RAM and an 8 GiB disk. It installs the binary and enables a non-root systemd service. Data lives under `/var/lib/switchboard`. The guest listener defaults to loopback. Install the proxy or cloudflared there. Generated configuration stays under `/root` in that guest.
 4. Use **Manage a server → Proxmox LXC** with the same ID for console, status, backup and service controls. Start also boots a stopped guest. Stop affects only Switchboard. Copy backups out of the guest. A failed creation is never automatically destroyed or overwritten.
 
 ### Remote terminal and CLI
@@ -133,10 +151,18 @@ The CLI shortcut also supports `version`, `pair` and `backup`. It needs the remo
 
 Use **Manage hub** to switch modes, set project exceptions, change admin hosts, rename, pause, revoke or block devices, test push, back up, check the audit log or lock and unlock the hub. **Full**, **Read** and **Off** apply to the selected device and mode. Ordinary pairing does not make a device an admin.
 
+### One master passkey
+
+1. In Paseo open **Switchboard → Network → Manage hub → Master passkey → Get setup code**. Without an admin host, run `switchboard master-code` locally. This one-time code replaces any outstanding invitation.
+2. Open the hub at its HTTPS hostname or localhost. Enter the code and choose **Set up master passkey**. In an already paired browser, use **Settings → Set up master passkey**. Save the passkey with a provider that syncs to your devices.
+3. On another browser or installed web app, open the **same hostname** and choose **Sign in with passkey**. On a paired browser without a passkey, use **Settings → Use master passkey**. A browser with its own passkey can also use the master passkey at unlock.
+
+Each browser keeps its own encryption keys. Signing in doesn't copy another device's history or grant administration. Strict mode still requires approval for a new browser. A device-bound passkey needs its authenticator. To replace a lost key use **Manage hub → Remove passkey** or `switchboard master-remove`. This revokes browsers that rely on the master passkey. Set up a new one before signing in again.
+
 ### iPhone or iPad
 
 1. Open the hub's reachable HTTPS URL in Safari. Use **Share → Add to Home Screen**. If offered, leave **Open as Web App** on. Tap **Add**.
-2. Launch **Switchboard** from the Home Screen **before pairing**. Pair this installation separately from Safari.
+2. Launch **Switchboard** from the Home Screen **before pairing**. Sign in with your master passkey or pair this app separately from Safari.
 3. On iOS or iPadOS 16.4 or later, open **Settings → Push notifications**, then **Save preferences** and **Allow**. To test, select the device in **Manage hub** and choose **Test push**.
 
 ### Mac or desktop browser
@@ -157,11 +183,13 @@ Open the same hub URL in your browser and pair it. On macOS Sonoma or later, Saf
 4. With **Allow all**, no local project setup is needed. For **Strict mode**, open **Project settings → Access → Edit access**. Enter the project's absolute folder. Choose **Custom** with no tools selected for owner-only messaging. For the other device's `owner` address, enable **Inbound** and **Outbound** for two-way messages. Select **Save access**. Repeat on each Paseo host.
 5. In the web app, use **Compose** to send a question to that host. Open the host inbox and reply. A sent message reached the hub. An acknowledgment does not mean an agent completed the work.
 
-New interactive chats on supported providers get Switchboard tools automatically in Allow all. Reopen existing agents to load them. To give a chat a name, use **Add agent → Choose existing chat** or enter its Paseo agent ID. Set a public alias and the chat's folder. In strict mode, enable **Allow prompts** to queue messages in that chat with its existing permissions. See the plugin's `OVERVIEW.md` for limits and restart behavior.
+In Allow all, **New message** lists eligible running and idle chats by title without manual sharing. Messages queue behind an active turn. Open Switchboard on the receiving host after a daemon restart to refresh discovery. Reopen an older chat if it needs to load new tools. To give a chat a name, use **Add agent → Choose existing chat** or enter its Paseo agent ID. Set a public alias and the chat's folder. In strict mode, enable **Allow prompts** to queue messages in that chat with its existing permissions. See the plugin's `OVERVIEW.md` for limits and restart behavior.
 
 **Profile** shares the description and tags with devices that share any project. Keep private information in **Private notes**. Browser notes in **Network** stay in that browser. Operator notes stay on the hub.
 
 ## Agent threads and controls
+
+**SSH jobs** work on machines with SSH but no Paseo, plugin or hub. On the sending daemon, configure a trusted OpenSSH alias and verify the host key first. In **Network → SSH jobs → Add SSH job**, select a project and save a fixed command such as `df -h` as `disk-space`. Its agents can use `switchboard_ssh` to list or run jobs. They cannot substitute a command or host. [SSH job settings](https://github.com/yannelli/paseo-switchboard/blob/main/OVERVIEW.md#ssh-jobs).
 
 In Paseo, **Agents** shows cross-machine Switchboard messages separately from your inbox. For web or phone viewing, select that paired browser under **Agent threads** on each host. In strict mode, also grant the project and an outbound owner route. Open **Agent threads** in the browser. Sharing starts with the next outgoing message, not previous agent chats.
 
@@ -206,6 +234,6 @@ Unchanged polls and socket checks update presence at most once per device per 30
 
 ## Build from source
 
-Use Go 1.27.5. Run `go test ./...`, `go vet ./...` and `scripts/build.sh`. This produces all six targets under `dist/` and supplies the binaries for Docker. Run `node --test tests/routing.test.mjs` with Node 24. With Playwright and Chromium installed, run `NODE_PATH=$(npm root -g) node web-tests/browser.cjs` for the synthetic browser checks. To package a release, run `scripts/package.sh /path/to/new-output ../paseo-switchboard` after building. Pass a compatible Dispatch checkout as the third argument for its optional ZIP.
+Use Go 1.27.5. Run `go test ./...`, `go vet ./...` and `scripts/build.sh`. This produces all six targets under `dist/` and supplies the binaries for Docker. Run `node --test tests/routing.test.mjs` with Node 24. With Playwright and Chromium installed, run `NODE_PATH=$(npm root -g) node web-tests/browser.cjs` for the synthetic browser checks and `NODE_PATH=$(npm root -g) node web-tests/master.cjs` for passkey sign-in. To package a release, run `scripts/package.sh /path/to/new-output ../paseo-switchboard` after building. Pass a compatible Dispatch checkout as the third argument for its optional ZIP.
 
 Run `pwsh -NoProfile -File tests/setup.test.ps1` to check Windows architecture selection. On Linux, run `sh tests/install.sh /path/to/new-output` with PowerShell and util-linux installed to test the two download commands against the local release.

@@ -1,5 +1,15 @@
 #!/bin/sh
 set -eu
+usage() {
+  echo "Usage: setup.sh [install|upgrade|repair]" >&2
+  exit 1
+}
+mode=${1-install}
+[ "$#" -le 1 ] || usage
+case "$mode" in
+  install|upgrade|repair) ;;
+  *) usage ;;
+esac
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 case "$(uname -s)" in
   Linux) os=linux ;;
@@ -17,4 +27,4 @@ if [ ! -f "$exe" ]; then
   exit 1
 fi
 [ -x "$exe" ] || chmod u+x "$exe"
-exec "$exe" install "$root"
+exec "$exe" "$mode" "$root"
