@@ -1,42 +1,22 @@
-import {age, badge, button, dialog, el, field, icon, input, logo, main, mobile, modal, select, stamp, tool} from './ui.js'
+import {badge, button, dialog, el, field, icon, input, logo, main, mobile, modal, select, stamp, tool} from './ui.js'
 import {agentThreads, threads, stale} from './model.js'
-import {address, canReply, compose, reader, symbol} from './reader.js'
+import {canReply, compose, reader} from './reader.js'
+import {participants, queueList} from './queue.js'
 import {network, settings} from './settings.js'
 
 const sections = ['Decisions','Work','Threads']
 const agents = 'Agent threads'
 
-function participants(group) {
-  return group.destination ? `${address(group)} ↔ ${address(group.destination)}` : address(group)
-}
-
-function queueRow(group, current, open) {
-  const {root, latest, section, unread, peer} = group
-  const {name, label} = symbol(group)
-  const node = button('', () => open(group), `row ${section}`)
-  node.setAttribute('aria-current', String(group === current))
-  if (unread) node.classList.add('unread')
-  const subject = root.body.title
-  const preview = section === 'Decisions' ? root.body.text : null
-  const metadata = group.destination ? el('span','metadata',el('span','truncate',`${root.project} · ${participants(group)}`)) :
-    el('span','metadata',el('strong',name,label),el('span','truncate', [root.project,address(group)].join(' · ')),
-      stale(peer) && el('span','warning','Stale'))
-  const title = el('span','line', el('span','subject',subject),el('time','',age(latest.created)))
-  node.append(el('span', `symbol ${name}`,icon(name)),el('span','row-content',title,
-    preview && preview !== subject && el('span','preview',preview),metadata))
-  node.title = [unread && 'Unread', section, stamp(latest.created)].filter(Boolean).join(' · ')
-  return node
-}
-
 export function workspace(app) {
   let view = 'Inbox', tab = '', project = '', host = '', status = '', selected, visible = [], current, groups
-  let previousSettings, previousDetail, lastScroll = 0
+  let sheet, previousDetail, previousInbox, lastScroll = 0
   const observing = () => view === agents
   const browsing = () => view === 'Inbox' || observing()
   const pane = el('div','pane')
   const rows = el('div','rows')
   const detail = el('div','detail')
   const summary = el('div','summary')
+  const queue = queueList(rows, summary, open, filterDialog, () => { status = 'Handled'; reset() })
   const list = el('div','list',summary,rows)
   const split = el('div','split',list,detail)
   const tabs = el('div','tabs')
@@ -87,11 +67,11 @@ export function workspace(app) {
       search.value = ''
       rows.replaceChildren()
       detail.replaceChildren()
-      previousDetail = null
+      previousDetail = undefined
     }
     view = name
     selected = null
-    previousSettings = null
+    sheet = null
     update()
     if (observing() && app.cache.observeSeq && !app.offline) app.refresh()
   }
@@ -191,46 +171,43 @@ export function workspace(app) {
     if (!current) selected = null
     split.classList.toggle('reading',Boolean(selected))
     header.classList.toggle('searching', !(mobile.matches && selected) && Boolean(search.value || document.activeElement === search))
-    const total = el('span','',`${visible.length} ${visible.length === 1 ? 'item' : 'items'}`)
-    summary.replaceChildren()
-    if (filter || query) summary.append(button(filter || 'Search results',filterDialog,'quiet'), total)
-    const focus = rows.contains(document.activeElement)
-    const position = rows.scrollTop
-    const items = []
-    for (const queue of queues) {
-      if (!queue.length) continue
-      items.push(el(items.length ? 'h2' : 'h1','section-title',queue[0].section,el('span','muted',queue.length)),
-        ...queue.map(group => queueRow(group,current,open)))
-    }
-    if (!visible.length) {
-      const empty = observing() ? (app.offline ? 'Reconnect to view agent threads.' : 'No shared agent threads.') : 'No activity yet.'
-      items.push(el('h1','empty',groups.length ? 'No matching activity.' : empty))
-    }
-    if (handled && status !== 'Handled') items.push(button(`Handled · ${handled}`, () => { status = 'Handled'; reset() }, 'handled','Done'))
-    if (!summary.childNodes.length) items.push(el('div','totals',total))
-    rows.replaceChildren(...items)
-    rows.scrollTop = position
-    if (focus) rows.querySelector('[aria-current=true]')?.focus({preventScroll:true})
+    const empty = observing() ? (app.offline ? 'Reconnect to view agent threads.' : 'No shared agent threads.') : 'No activity yet.'
+    queue.render(queues,current,filter || (query && 'Search results'),status !== 'Handled' && handled,
+      groups.length ? 'No matching activity.' : empty)
     if (!current) {
+      if (previousDetail !== null) detail.replaceChildren(el('div','empty',icon('Inbox'),el('p','','No conversation selected.')))
       previousDetail = null
-      detail.replaceChildren(el('div','empty',icon('Inbox'),el('p','','No conversation selected.')))
       return
     }
     const index = visible.indexOf(current)
-    const key = JSON.stringify([current.key,current.latest.id,current.root.id,current.peer,current.destination,app.offline,
-      observing() && current.messages.map(event => event.id),
-      app.cache.state.self.projects,current.handled,index,visible.length])
-    if (key === previousDetail) return
-    previousDetail = key
-    const prev = tool('Back', () => move(-1))
-    prev.ariaLabel = prev.title = 'Previous item'
-    prev.disabled = !index
-    const next = tool('Next', () => move(1))
-    next.disabled = index === visible.length - 1
-    const returnToList = tool('Previous', back,'return')
-    returnToList.ariaLabel = returnToList.title = observing() ? 'Back to agent threads' : 'Back to inbox'
-    detail.replaceChildren(el('header','bar',el('div','line',returnToList,icon('Project'),el('span','truncate',current.root.project)),
-      el('div','line muted',`${index+1} of ${visible.length}`,prev,next)),reader(app,current,update))
+    const position = `${index+1} of ${visible.length}`
+    if (previousDetail?.position !== position || previousDetail?.project !== current.root.project) {
+      const prev = tool('Back', () => move(-1))
+      prev.ariaLabel = prev.title = 'Previous item'
+      prev.disabled = !index
+      const next = tool('Next', () => move(1))
+      next.disabled = index === visible.length - 1
+      const returnToList = tool('Previous', back,'return')
+      returnToList.ariaLabel = returnToList.title = observing() ? 'Back to agent threads' : 'Back to inbox'
+      const bar = el('header','bar',el('div','line',returnToList,icon('Project'),el('span','truncate',current.root.project)),
+        el('div','line muted',position,prev,next))
+      if (previousDetail) detail.firstChild.replaceWith(bar)
+      else detail.replaceChildren(bar)
+    }
+    const {root, peer} = current
+    const key = JSON.stringify([current.key,root.id,current.messages.map(event => event.id),participants(current),
+      stale(peer) && peer.seen,peer.projects[root.project],app.offline,app.cache.state.self.projects[root.project],current.handled])
+    if (key !== previousDetail?.key) {
+      const old = detail.querySelector('article')
+      const content = reader(app,current,update)
+      const same = previousDetail?.thread === current.key
+      const scroll = same ? old.scrollTop : 0
+      if (same && old.querySelector('details[open]')) content.querySelector('details')?.setAttribute('open','')
+      if (old) old.replaceWith(content)
+      else detail.append(content)
+      content.scrollTop = scroll
+    }
+    previousDetail = {key, position, thread:current.key, project:root.project}
   }
   function unreadCount(items) {
     const unread = items.filter(group => group.unread).length
@@ -238,8 +215,18 @@ export function workspace(app) {
     count.title = `${unread} unread`
     return unread
   }
-  function update() {
-    const {state, synced} = app.cache
+  function tick() {
+    if (browsing()) queue.tick()
+  }
+  function update(live = false) {
+    const {state, synced, events} = app.cache
+    if (browsing()) {
+      const key = JSON.stringify([view, app.offline, state.self.projects,
+        state.peers.map(peer => [peer.id, peer.name, peer.projects, stale(peer) && peer.seen]),
+        events.map(event => event.id)])
+      if (live && previousInbox === key) return tick()
+      previousInbox = key
+    }
     if (host && !state.peers.some(peer => peer.id === host)) host = ''
     if (!Object.hasOwn(state.self.projects, project)) project = ''
     const inbox = threads(app.cache,app.marks)
@@ -256,18 +243,19 @@ export function workspace(app) {
       if (!pane.contains(split)) { list.prepend(nav); pane.replaceChildren(split) }
       draw()
     } else {
-      const key = JSON.stringify([view,app.offline,state.passkey,state.self.projects,state.vapid,
-        state.peers.map(({seen,...peer}) => peer)])
-      if (previousSettings !== key) {
-        pane.replaceChildren(nav,view === 'Network' ? network(app) : settings(app))
-        previousSettings = key
+      if (!sheet) {
+        sheet = view === 'Network' ? network(app) : settings(app)
+        pane.replaceChildren(nav,sheet.node)
       }
+      const scroll = sheet.node.scrollTop
+      sheet.update()
+      sheet.node.scrollTop = scroll
     }
   }
   window.onpopstate = () => { if (main.contains(nav) && browsing()) close() }
   mobile.onchange = () => { if (main.contains(nav)) update() }
   window.onkeydown = event => {
-    if (!main.contains(nav) || dialog.open || event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.isComposing || !main.contains(nav) || dialog.open || event.ctrlKey || event.metaKey || event.altKey) return
     if (event.target.matches('input,textarea,select')) {
       if (event.key === 'Escape') event.target === search ? closeSearch() : event.target.blur()
       return
@@ -284,5 +272,5 @@ export function workspace(app) {
     }
     event.preventDefault()
   }
-  return {update, observing, inbox: () => navigate('Inbox')}
+  return {update, tick, observing, inbox: () => navigate('Inbox')}
 }

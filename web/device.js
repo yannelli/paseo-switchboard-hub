@@ -116,10 +116,10 @@ export function connect(credentials, initialSession = '') {
       const {cipher: _cipher, iv: _iv, ...event} = await api('send', {...p, cipher});
       return {...event, body};
     },
-    async inbox(after = 0) {
+    async inbox(after = 0, snapshot = null) {
       const packets = await api('inbox', { after });
       if (!packets.length) return [];
-      const {peers} = await state();
+      const {peers} = snapshot ?? await state();
       const cache = new Map();
       return Promise.all(packets.map(async p => {
         const {cipher, iv, ...event} = p;
@@ -149,10 +149,15 @@ export function connect(credentials, initialSession = '') {
         const current = socket;
         old?.close();
         current.onopen = () => {
+          if (stopped || current !== socket) return;
           current.send(JSON.stringify({token,session}));
           onChange();
         };
-        current.onmessage = () => { backoff = 1000; onChange(); };
+        current.onmessage = () => {
+          if (stopped || current !== socket) return;
+          backoff = 1000;
+          onChange();
+        };
         current.onclose = () => {
           if (stopped || current !== socket) return;
           timer = setTimeout(open,backoff + Math.random()*300);

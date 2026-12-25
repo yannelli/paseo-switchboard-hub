@@ -1,7 +1,7 @@
 import {pair, connect, fingerprint} from './device.js'
 import {masterProof} from './master.js'
 import {clear, load, save} from './store.js'
-import {merge, markerKey, writable} from './model.js'
+import {accessKey, displayKey, merge, markerKey, writable} from './model.js'
 import {main, dialog, el, button, input, field, form, logo, notify, badge} from './ui.js'
 import {workspace} from './workspace.js'
 
@@ -17,7 +17,7 @@ if (channel) channel.onmessage = event => {
   }
 }
 const app = {run, refresh, send, mark, forget, persist, protect, offline: false}
-let credentials, last, watch, page, timer, syncing, repeat, locked, epoch = 0
+let credentials, rendered, watch, page, timer, syncing, repeat, locked, epoch = 0
 
 function gate(title, ...content) {
   if (dialog.open) dialog.close()
@@ -58,7 +58,8 @@ function stop() {
   watch?.()
   watch = null
   badge(0)
-  last = null
+  syncing = null
+  rendered = null
 }
 async function forget(reason) {
   stop()
@@ -97,6 +98,8 @@ async function access(status) {
     return
   }
   if (status === 409) {
+    stop()
+    timer = setTimeout(refresh, 5000)
     gate('Waiting for approval', el('p', '', `Strict mode: compare this fingerprint for ${credentials.name} in Paseo → Network → Manage hub.`),
       el('code', '', await fingerprint(credentials.key)), button('Check approval', refresh, 'primary'), removeButton())
     return
@@ -146,8 +149,12 @@ function persist(values) {
 function show(offline) {
   app.offline = offline || !navigator.onLine
   if (app.offline) app.cache = offlineCache(app.cache)
+  const key = displayKey(app.cache, app.offline)
+  if (page && rendered === key) return page.tick()
+  rendered = key
   if (!page) page = workspace(app)
-  page.update()
+  page.update(true)
+  if (dialog.open) dialog.querySelector('form')?.dispatchEvent(new Event('sync'))
 }
 async function sync() {
   const version = epoch
@@ -157,7 +164,7 @@ async function sync() {
   const events = merge(state, old?.events || [], [])
   const cache = {state, events, after: old?.after || 0, ack: old?.ack || [], synced: old?.synced}
   const projects = Object.keys(state.self.projects)
-  const acl = JSON.stringify([state.self.projects, state.peers.map(p => [p.id, p.projects, p.endpoints])])
+  const acl = accessKey(state)
   cache.acl = acl
   if (old?.acl !== acl) cache.after = 0
   else cache.observeSeq = old.observeSeq
@@ -166,20 +173,19 @@ async function sync() {
     after = cache.observeSeq - 1
     delete cache.observeSeq
   }
-  if (last !== acl) {
-    if (last && dialog.open) dialog.close()
-    last = acl
+  if (old?.acl !== acl || old.state.passkey !== state.passkey) {
+    if (dialog.open && !dialog.querySelector('form')) dialog.close()
     for (const key of app.notes.keys()) if (!state.peers.some(peer => peer.id === key)) app.notes.delete(key)
     for (const key of app.marks.keys()) if (!projects.includes(JSON.parse(key)[0])) app.marks.delete(key)
     app.cache = cache
     await persist({cache, notes: app.notes, marks: app.marks, protected: state.passkey})
     if (version !== epoch) return
-    if (page) show(false)
+    if (page) show(app.offline)
   }
   let size
   do {
     if (cache.ack.length) await app.client.ack(cache.ack)
-    const batch = await app.client.inbox(after)
+    const batch = await app.client.inbox(after, state)
     if (version !== epoch) return
     size = batch.length
     cache.events = merge(state, cache.events, batch)
@@ -189,9 +195,9 @@ async function sync() {
       cache.after = Math.max(cache.after, after)
     }
     cache.synced = Date.now()
-    // Polling updates live presence in memory without rewriting an unchanged inbox.
-    if (size || old?.ack?.length || !old?.synced || old.events.length !== cache.events.length ||
-        old.state.passkey !== state.passkey) await persist({cache})
+    if (size || old?.ack?.length || !old?.synced || displayKey(cache, false) !== displayKey(old, false)) {
+      await persist({cache})
+    }
     if (version !== epoch) return
     app.cache = cache
   } while (size === 100 && version === epoch)
@@ -201,29 +207,38 @@ async function sync() {
   }
   if (version !== epoch) return
   show(false)
-  watch ??= app.client.watch(refresh)
 }
-async function refresh() {
+function refresh() {
   if (!credentials || locked) return
   if (syncing) { repeat = true; return syncing }
   const version = epoch
   clearTimeout(timer)
   syncing = run(async () => {
-    try { await sync() } catch (error) {
-      if (version !== epoch) return
-      if (error.status) throw error
-      console.warn('Sync unavailable:', error.name)
-      if (app.cache?.synced && credentials && !locked) {
-        app.cache.events = merge(app.cache.state, app.cache.events, [])
-        show(true)
-      }
-      else if (credentials) gate('Sync unavailable', button('Retry', refresh, 'primary'), removeButton())
+    if (!watch && 'WebSocket' in window) {
+      try { watch = app.client.watch(refresh) }
+      catch (error) { console.warn('Watch unavailable:', error.name) }
     }
-  }, 'Sync failed. Try again.')
-  await syncing
-  syncing = null
-  if (repeat) { repeat = false; return refresh() }
-  if (version === epoch && credentials && !locked) timer = setTimeout(refresh, page ? 30000 : 5000)
+    do {
+      // A bounded window folds socket open, send echoes and bursts into one read.
+      await new Promise(resolve => setTimeout(resolve, 120))
+      if (version !== epoch) return
+      repeat = false
+      try { await sync() } catch (error) {
+        if (version !== epoch) return
+        if (error.status) throw error
+        console.warn('Sync unavailable:', error.name)
+        if (app.cache?.synced) {
+          app.cache.events = merge(app.cache.state, app.cache.events, [])
+          show(true)
+        } else gate('Sync unavailable', button('Retry', refresh, 'primary'), removeButton())
+      }
+    } while (repeat && version === epoch)
+  }, 'Sync failed. Try again.').finally(() => {
+    if (version !== epoch) return
+    syncing = null
+    timer = setTimeout(refresh, page && !app.offline ? 60000 : 5000)
+  })
+  return syncing
 }
 async function send(message) {
   if (app.offline || !writable(app.cache.state, message.project)) throw new Error('Read only')
@@ -232,9 +247,8 @@ async function send(message) {
   if (app.cache && !locked) {
     app.cache.events = merge(app.cache.state, app.cache.events, [event])
     await persist({cache:app.cache})
-    page?.update()
+    if (page) show(app.offline)
   }
-  await refresh()
   return event
 }
 async function mark(group, kind) {
@@ -258,7 +272,7 @@ async function start(result, session) {
   app.marks = await load('marks') || new Map()
   app.prefs = await load('prefs')
   locked = false
-  last = null
+  rendered = null
   if (!session && (credentials.master || await load('protected') || app.cache?.state.passkey)) return access(423)
   await refresh()
 }

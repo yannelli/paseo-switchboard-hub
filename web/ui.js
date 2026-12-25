@@ -67,9 +67,14 @@ export function form(submit, ...children) {
   node.onsubmit = async event => {
     event.preventDefault()
     const send = node.querySelector('[type=submit]')
-    if (send.disabled) return
+    if (send.disabled || node.ariaBusy === 'true') return
+    node.ariaBusy = 'true'
     send.disabled = true
-    try { await submit() } finally { send.disabled = false }
+    try { await submit() } finally {
+      node.ariaBusy = 'false'
+      send.disabled = false
+      if (dialog.contains(node)) node.dispatchEvent(new Event('sync'))
+    }
   }
   return node
 }

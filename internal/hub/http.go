@@ -103,15 +103,18 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 			case "publish":
 				var p Profile
 				if err = decode(r, &p); err == nil {
-					save = save || !reflect.DeepEqual(d.Profile, p)
+					profileChanged := !reflect.DeepEqual(d.Profile, p)
 					err = publish(d, p)
-					if err == nil && d.allowAll && save {
-						for _, e := range p.Endpoints {
-							if err = remember(tx, e.Project); err != nil {
-								return err
+					if err == nil && profileChanged {
+						save = true
+						changed = []string{""}
+						if d.allowAll {
+							for _, e := range p.Endpoints {
+								if err = remember(tx, e.Project); err != nil {
+									return err
+								}
 							}
 						}
-						changed = []string{""}
 					}
 				}
 			case "send":
@@ -255,17 +258,24 @@ func (h *Hub) watch(w http.ResponseWriter, r *http.Request) {
 	tick := time.NewTicker(25 * time.Second)
 	defer tick.Stop()
 	for {
+		var refresh bool
 		select {
 		case <-closed.Done():
 			return
 		case <-tick.C:
 		case <-ch:
+			refresh = true
 		}
 		if _, err := h.verifyWatch(auth.Token, auth.Session); err != nil {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
-		err = c.Write(ctx, websocket.MessageText, []byte("refresh"))
+		if refresh {
+			err = c.Write(ctx, websocket.MessageText, []byte("refresh"))
+		} else {
+			// Keep the authenticated socket alive without triggering an inbox fetch.
+			err = c.Ping(ctx)
+		}
 		cancel()
 		if err != nil {
 			return

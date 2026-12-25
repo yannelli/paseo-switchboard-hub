@@ -64,6 +64,37 @@ func changes(t *testing.T, h *Hub) int64 {
 	return n
 }
 
+func TestPublishHints(t *testing.T) {
+	h := openLogHub(t, t.TempDir())
+	addLogDevice(t, h)
+	ch := make(chan bool, 1)
+	h.watchers["viewer"] = map[chan bool]bool{ch: true}
+	const profile = `{"description":"new"}`
+	postLogRequest(t, h, "publish", profile, 200)
+	if len(ch) != 1 {
+		t.Fatal("missing profile hint")
+	}
+	<-ch
+	if _, err := h.db.Exec(`UPDATE devices SET data=json_set(data,'$.seen',?)`, now()-31000); err != nil {
+		t.Fatal(err)
+	}
+	postLogRequest(t, h, "publish", profile, 200)
+	if len(ch) != 0 {
+		t.Fatal("presence write signaled an unchanged profile")
+	}
+	if _, err := h.Do(console.Command{Action: "strict", Value: "on"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(ch) != 1 {
+		t.Fatal("missing policy hint")
+	}
+	<-ch
+	postLogRequest(t, h, "publish", `{"description":"changed"}`, 200)
+	if len(ch) != 1 {
+		t.Fatal("missing strict mode profile hint")
+	}
+}
+
 func TestPollWrites(t *testing.T) {
 	h := openLogHub(t, t.TempDir())
 	addLogDevice(t, h)

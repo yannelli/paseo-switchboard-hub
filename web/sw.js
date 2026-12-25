@@ -1,7 +1,7 @@
-const cache = 'switchboard-shell-6'
+const cache = 'switchboard-shell-7'
 const assets = new Set([
   '/', '/base.css', '/workspace.css', '/app.js', '/model.js', '/store.js',
-  '/device.js', '/master.js', '/ui.js', '/workspace.js', '/reader.js', '/settings.js',
+  '/device.js', '/master.js', '/ui.js', '/workspace.js', '/queue.js', '/reader.js', '/settings.js',
   '/manifest.webmanifest', '/mark.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png',
 ])
 
