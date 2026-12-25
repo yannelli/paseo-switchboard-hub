@@ -43,6 +43,10 @@ func (w *wizard) compose(manage bool) error {
 	if err != nil {
 		return err
 	}
+	access, err := w.access()
+	if err != nil {
+		return err
+	}
 	fmt.Fprintf(w.out, "Project: %s\nVolume: %s_switchboard\n%s → %s\n", name, name, origin, upstream)
 	if ok, err := w.confirm("Build and start on this Docker host?"); err != nil || !ok {
 		return err
@@ -56,7 +60,7 @@ func (w *wizard) compose(manage bool) error {
 	if err = p.invoke("up", "-d", "--build", "--no-recreate", "switchboard"); err != nil {
 		return err
 	}
-	if err = p.invoke("exec", "-T", "switchboard", "switchboard", "setup", "--url", origin, "--listen", ":8787"); err != nil {
+	if err = p.invoke("exec", "-T", "switchboard", "switchboard", "setup", "--url", origin, "--listen", ":8787", access); err != nil {
 		return err
 	}
 	return w.exec(w.exe, "edge", origin, upstream)
@@ -197,7 +201,7 @@ func (p *project) manage() error {
 		return err
 	}
 	fmt.Fprintf(p.out, "Project: %s\nVolume: %s_switchboard\nLoopback: 127.0.0.1:%s\n", p.name, p.name, p.port)
-	action, err := p.action("start", "stop", "restart", "update")
+	action, err := p.action("start", "stop", "restart", "update", "pair-admin")
 	if err != nil {
 		return err
 	}
@@ -205,7 +209,7 @@ func (p *project) manage() error {
 	case "start", "stop", "restart":
 		return p.invoke(action, "switchboard")
 	case "update":
-		fmt.Fprintln(p.out, "Back up first. Updating rebuilds the server from this kit and keeps the named volume.")
+		fmt.Fprintln(p.out, "Back up first. Updates keep the volume. Pre-0.3 installs switch to Allow all.")
 		if ok, err := p.confirm("Update and start " + p.name + "?"); err != nil || !ok {
 			return err
 		}

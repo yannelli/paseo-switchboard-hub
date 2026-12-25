@@ -43,7 +43,7 @@ func (g guest) switchboard(args ...string) error {
 	return g.inside(append(base, args...)...)
 }
 
-func (g guest) deploy(binary, origin string) error {
+func (g guest) deploy(binary, origin, access string) error {
 	dir, err := os.MkdirTemp("", "switchboard-service-")
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ func (g guest) deploy(binary, origin string) error {
 	if err = g.exec("pct", "push", g.id, service, guestUnit, "--perms", "0644"); err != nil {
 		return err
 	}
-	if err = g.switchboard("setup", "--url", origin, "--listen", guestListen); err != nil {
+	if err = g.switchboard("setup", "--url", origin, "--listen", guestListen, access); err != nil {
 		return err
 	}
 	if err = g.inside("systemctl", "daemon-reload"); err != nil {
@@ -95,7 +95,7 @@ func (g guest) manage() error {
 		return err
 	}
 	fmt.Fprintf(g.out, "CT %s %s\nActions apply to the Switchboard service. Start also boots a stopped guest.\n", g.id, state)
-	action, err := g.action("start", "stop", "restart")
+	action, err := g.action("start", "stop", "restart", "update", "pair-admin")
 	if err != nil {
 		return err
 	}
@@ -122,6 +122,8 @@ func (g guest) manage() error {
 		return errors.New("the guest service does not match this Switchboard installation")
 	}
 	switch action {
+	case "update":
+		return g.upgrade()
 	case "start", "stop", "restart":
 		return g.inside("systemctl", action, "switchboard.service")
 	case "status":

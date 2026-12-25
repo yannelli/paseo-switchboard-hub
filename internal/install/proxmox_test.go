@@ -50,7 +50,7 @@ func TestProxmoxHostGate(t *testing.T) {
 }
 
 func TestDeployGuest(t *testing.T) {
-	f := testWizard(t, "105", template, "", "", origin, "y")
+	f := testWizard(t, "105", template, "", "", origin, "2", "y")
 	var pushed string
 	f.respond = func(c *exec.Cmd) (string, error) {
 		if c.Args[0] == "pct" && c.Args[1] == "push" && c.Args[4] == guestUnit {
@@ -77,7 +77,7 @@ func TestDeployGuest(t *testing.T) {
 		"pct push 105 " + f.exe + " /usr/local/bin/switchboard --perms 0755",
 		"mkdir -m 0700 /var/lib/switchboard", "chown switchboard:switchboard /var/lib/switchboard",
 		"runuser -u switchboard -- env --chdir=" + guestData,
-		guestBinary + " setup --url " + origin + " --listen 127.0.0.1:8787",
+		guestBinary + " setup --url " + origin + " --listen 127.0.0.1:8787 --strict=true",
 		"systemctl enable --now switchboard.service", "systemctl is-active switchboard.service",
 		"env --chdir=/root HOME=/root " + guestBinary + " edge " + origin + " http://127.0.0.1:8787",
 	} {
@@ -106,7 +106,7 @@ func TestRefuseGuestCreation(t *testing.T) {
 			t.Errorf("accepted %q; err=%v commands=%q", args, err, f.calls)
 		}
 	}
-	f := testWizard(t, "105", template, "", "", origin, "n")
+	f := testWizard(t, "105", template, "", "", origin, "", "n")
 	f.respond = mockPVE
 	if err := f.lxc(false); err != nil || strings.Contains(strings.Join(f.calls, "\n"), "pct create") {
 		t.Fatalf("canceled creation: err=%v commands=%q", err, f.calls)
@@ -114,7 +114,7 @@ func TestRefuseGuestCreation(t *testing.T) {
 }
 
 func TestGuestCreationRace(t *testing.T) {
-	f := testWizard(t, "105", template, "", "", origin, "yes")
+	f := testWizard(t, "105", template, "", "", origin, "", "yes")
 	taken := errors.New("CT exists")
 	f.respond = func(c *exec.Cmd) (string, error) {
 		if slices.Contains(c.Args, "create") {

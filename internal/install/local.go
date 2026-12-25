@@ -52,9 +52,12 @@ func copyBinary(src, dst string) error {
 
 func (w *wizard) native(manage bool) error {
 	if manage {
-		action, err := w.action("serve", "setup")
+		action, err := w.action("serve", "setup", "update", "pair-admin")
 		if err != nil {
 			return err
+		}
+		if action == "update" {
+			return w.upgradeNative()
 		}
 		return w.exec(w.exe, action)
 	}
@@ -108,15 +111,18 @@ func (w *wizard) native(manage bool) error {
 	return w.exec(dst)
 }
 
-func (w *wizard) plugin() error {
+func (w *wizard) plugin(upgrade bool) error {
 	const id = "paseo-switchboard"
 	tools, err := toolsDir()
 	if err != nil {
 		return err
 	}
 	src, dst := filepath.Join(w.root, id), filepath.Join(tools, id)
-	fmt.Fprintf(w.out, "Review %s before installing. This trusted plugin runs with the Paseo daemon's OS permissions.\nInstall to %s only if this plugin is not already registered.\n", src, dst)
-	answer, err := w.ask("Type TRUST to install", "")
+	fmt.Fprintf(w.out, "Trusted plugin: %s → %s\nRuns with the Paseo daemon's OS permissions.\n", src, dst)
+	if upgrade {
+		fmt.Fprintln(w.out, "Upgrade the wizard installation in place and reload it. Pairings stay intact.")
+	}
+	answer, err := w.ask("Type TRUST to continue", "")
 	if err != nil || answer != "TRUST" {
 		return err
 	}
@@ -146,6 +152,9 @@ func (w *wizard) plugin() error {
 	if err = privateDir(tools); err != nil {
 		return err
 	}
+	if upgrade {
+		return w.upgradePlugin(src, dst)
+	}
 	if err = os.Mkdir(dst, 0700); err != nil {
 		return fmt.Errorf("need a new plugin directory: %w", err)
 	}
@@ -158,6 +167,6 @@ func (w *wizard) plugin() error {
 	if err = w.exec("paseo", "plugin", "ls", id); err != nil {
 		return err
 	}
-	fmt.Fprintln(w.out, "Check for running, then open Switchboard in Paseo to pair. Grant access only to the projects you choose.")
+	fmt.Fprintln(w.out, "Check for running, then open Switchboard in Paseo to pair. Use the admin code from setup for the first host.")
 	return nil
 }

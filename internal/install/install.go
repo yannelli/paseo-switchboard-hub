@@ -42,6 +42,7 @@ func (w *wizard) start() error {
   3  Install the Paseo plugin
   4  Browser, iOS and macOS
   5  Owner SSH terminal
+  6  Upgrade the Paseo plugin
   0  Exit
 Choose a role`, "")
 	if err != nil {
@@ -63,15 +64,15 @@ Choose a role`, "")
 		case "3":
 			return w.proxmox(role == "2")
 		}
-	case "3":
-		return w.plugin()
+	case "3", "6":
+		return w.plugin(role == "6")
 	case "4":
 		fmt.Fprintln(w.out, `Open the hub's HTTPS URL in your browser. No local server is needed.
 iPhone or iPad: In Safari choose Share → Add to Home Screen.
 macOS Sonoma or later: In Safari choose File → Add to Dock.
 Launch the installed app before pairing. Each browser or app pairs separately.
-Press p in the hub console for a code. Enter it with a device name in the app.
-Match fingerprints at the hub before approval, then grant project access.`)
+In Paseo, open Network → Manage hub → Pair device. Scan or enter the code.
+Allow all connects immediately. In strict mode, match fingerprints and approve in Paseo.`)
 		return nil
 	case "5":
 		return w.exec(w.exe, "terminal")
@@ -119,6 +120,21 @@ func (w *wizard) action(extra ...string) (string, error) {
 		return "", errors.New("choose a listed action")
 	}
 	return actions[n-1], nil
+}
+
+func (w *wizard) access() (string, error) {
+	choice, err := w.ask("1  Allow all: paired devices get all projects, agent prompts and remote controls\n2  Strict mode: approve devices and grant access\nAccess", "1")
+	if err != nil {
+		return "", err
+	}
+	switch choice {
+	case "1":
+		return "--strict=false", nil
+	case "2":
+		return "--strict=true", nil
+	default:
+		return "", errors.New("choose 1 or 2 for access")
+	}
 }
 
 func (w *wizard) origin(upstream string) (string, error) {

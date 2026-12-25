@@ -32,8 +32,19 @@ curl -fsSL https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main
 3. **Install the Paseo plugin** → review the trusted code before typing `TRUST`. Run on the daemon computer with the local Paseo CLI. Files stay under `~/.switchboard-tools/paseo-switchboard`.
 4. **Browser, iOS and macOS** → connect to an existing hub. There's no server to install on a phone.
 5. **Owner SSH terminal** → open a terminal using a host you already trust.
+6. **Upgrade the Paseo plugin** → replace a wizard installation and reload it on this daemon.
 
 The full kit works without fetching packages. It includes all six hub binaries, the plugin and Docker build files. Keep it for container management. The smaller individual archives contain only the selected executable. For a single binary, use the setup below.
+
+## Upgrade an existing installation
+
+Use the new kit on the same machines and accounts. Keep the same data directory, Compose project or guest ID.
+
+1. **Hub:** Choose **Manage a server → your server type → update**. For Native, stop the hub first and restart it with the printed command. Native and Proxmox back up before updating. For Docker, run **backup** first. Update reuses the volume.
+2. **Paseo:** Choose **Upgrade the Paseo plugin** on each daemon. For a manual install, replace the files in the registered directory and run `paseo plugin reload paseo-switchboard`.
+3. Open **Switchboard → Network → Manage hub** on the oldest active Paseo host. It becomes the admin. If there was no active host, choose **pair-admin** under **Manage a server** to connect one.
+
+**Upgrading from 0.2.x turns on Allow all once.** Previously limited devices get full project access. Current pairing requests connect automatically. Pairings, notes, messages, blocks, pauses and revocations stay in place. The hub saves your next access choice across restarts and updates. Strict mode restores the earlier explicit grants. Update both the hub and plugins for automatic routes and tools.
 
 ## Start the hub
 
@@ -54,7 +65,12 @@ Choose a setup mode with the arrow keys:
 - **Reverse proxy / private HTTPS** uses an existing HTTPS endpoint. Enter the exact lowercase origin, such as `https://switchboard.example.com`, with no path. Keep the default listener if the proxy runs on the same machine.
 - **Automatic HTTPS** uses Let's Encrypt. It requires a DNS name pointing to this machine, inbound ports 80 and 443 and permission to bind both ports. Choose this only if you intend to expose the service.
 
-Press Enter to accept the default backup folder. Check the summary, then press Enter to finish. The console opens with the server running. **Quitting the combined console stops the server.** To keep it running separately, use `./switchboard setup` once if not already configured, then run `./switchboard serve` under your service manager and `./switchboard manage` in a terminal. Use the same OS account and data directory for both.
+Press Enter to accept the default backup folder. Choose access, then confirm the summary:
+
+- **Allow all** (default): Paired devices get every project, starting with `general`. Paseo hosts enable messaging, agent prompts and remote controls. No approval or route setup is required.
+- **Strict mode**: Approve new devices in Paseo and choose projects, tools and routes. Use `--strict` for unattended setup.
+
+The console opens with the server running. **Quitting the combined console stops the server.** To keep it running separately, use `./switchboard setup` once if not already configured, then run `./switchboard serve` under your service manager and `./switchboard manage` in a terminal. Use the same OS account and data directory for both.
 
 A proxy must forward the original Host and Origin headers, allow WebSocket upgrades on `/api/watch`, and serve the whole origin, not a subpath. Keep the HTTP listener private. Check the public origin from each device: `/health` returns HTTP 204. Use a hostname rather than an IP for passkeys.
 
@@ -110,17 +126,18 @@ The CLI shortcut also supports `version`, `pair` and `backup`. It needs the remo
 
 ## Pair a device
 
-1. On the console's device list, press **p** for a code. Use it within five minutes. Each new code replaces the previous one.
-2. Open a client below. Enter a unique device name and the eight digits. Use letters, numbers and hyphens. For the plugin, also enter the hub URL.
-3. Press **Esc** at the hub. Select the pending device, press **Enter**, then **a**. Compare its fingerprint with the client. Press **y** only if they match.
-4. Press **g**, then **n**. Enter a project name such as `homelab`. Use lowercase letters or digits first, then letters, digits, hyphens or underscores. Press **Enter**, then **f** for full access or **r** for read only. Confirm with **y**.
-5. Repeat for each device with a fresh code and the same project name. Approval alone grants no project access. Select **Check approval** on the client if needed.
+1. **First Paseo host:** Use the admin code printed by setup. If you started the standalone console, press **m** on the device list. For a replacement, run `switchboard pair-admin` on the hub or choose **Manage a server → your server type → pair-admin**.
+2. In Paseo, open **Switchboard**. Enter the hub URL, code and a unique host name. Select **Pair host**. The admin code works only for a Paseo host.
+3. **Other devices:** On the admin host, open **Network → Manage hub → Pair device** (**Pair** on phones). Scan the QR code in a browser or enter the eight digits on the other device. Each code works once for five minutes. A new code replaces the previous one.
+4. With **Allow all**, send a message in `general`. With **Strict mode**, choose **Review** in **Manage hub**, compare the fingerprint and select **Approve** within ten minutes. Give both devices the same project. Set up routes under **Project settings → Access** on each host.
+
+Use **Manage hub** to switch modes, set project exceptions, change admin hosts, rename, pause, revoke or block devices, test push, back up, check the audit log or lock and unlock the hub. **Full**, **Read** and **Off** apply to the selected device and mode. Ordinary pairing does not make a device an admin.
 
 ### iPhone or iPad
 
 1. Open the hub's reachable HTTPS URL in Safari. Use **Share → Add to Home Screen**. If offered, leave **Open as Web App** on. Tap **Add**.
 2. Launch **Switchboard** from the Home Screen **before pairing**. Pair this installation separately from Safari.
-3. On iOS or iPadOS 16.4 or later, open **Settings → Push notifications**, then **Save preferences** and **Allow**. To test, select the device on the hub and press **t**, then **y**.
+3. On iOS or iPadOS 16.4 or later, open **Settings → Push notifications**, then **Save preferences** and **Allow**. To test, select the device in **Manage hub** and choose **Test push**.
 
 ### Mac or desktop browser
 
@@ -137,33 +154,34 @@ Open the same hub URL in your browser and pair it. On macOS Sonoma or later, Saf
    ```
 
 3. Verify **running**. Open **Switchboard** in the Paseo sidebar and pair the host. For an existing directory installation, update its files and reload the plugin instead of adding another copy.
-4. Open **Project settings → Access → Edit access**. Enter the project's absolute folder. Choose **Custom** with no tools selected for owner-only messaging. For the other device's `owner` address, enable **Inbound** and **Outbound** for two-way messages. Select **Save access**. Repeat on each Paseo host.
+4. With **Allow all**, no local project setup is needed. For **Strict mode**, open **Project settings → Access → Edit access**. Enter the project's absolute folder. Choose **Custom** with no tools selected for owner-only messaging. For the other device's `owner` address, enable **Inbound** and **Outbound** for two-way messages. Select **Save access**. Repeat on each Paseo host.
 5. In the web app, use **Compose** to send a question to that host. Open the host inbox and reply. A sent message reached the hub. An acknowledgment does not mean an agent completed the work.
 
-To reach an existing agent or bot chat, use **Add agent → Choose existing chat**, or enter its Paseo agent ID. Give it a public alias and grant its exact working folder. The sender must allow that alias. Select only the tools it needs. **Allow prompts** queues remote content with the chat's existing permissions. Leave it off for inbox-only delivery. Reopen the agent to load newly enabled tools. See the plugin's `OVERVIEW.md` for limits and restart behavior.
+New interactive chats on supported providers get Switchboard tools automatically in Allow all. Reopen existing agents to load them. To give a chat a name, use **Add agent → Choose existing chat** or enter its Paseo agent ID. Set a public alias and the chat's folder. In strict mode, enable **Allow prompts** to queue messages in that chat with its existing permissions. See the plugin's `OVERVIEW.md` for limits and restart behavior.
 
 **Profile** shares the description and tags with devices that share any project. Keep private information in **Private notes**. Browser notes in **Network** stay in that browser. Operator notes stay on the hub.
 
 ## Agent threads and controls
 
-In Paseo, **Agents** shows cross-machine Switchboard messages separately from your inbox. For web or phone viewing, give that paired browser the project, enable its outbound owner route and select it under **Agent threads** on each host. Open **Agent threads** in the browser. Sharing starts with the next outgoing message, not previous agent chats.
+In Paseo, **Agents** shows cross-machine Switchboard messages separately from your inbox. For web or phone viewing, select that paired browser under **Agent threads** on each host. In strict mode, also grant the project and an outbound owner route. Open **Agent threads** in the browser. Sharing starts with the next outgoing message, not previous agent chats.
 
-**Remote controls** are off by default. Grant a specific caller, target and operation independently on both hosts. Choose capacity, agent status, idle reload or start/stop of a named Paseo workspace script. Use **Network** for owner controls. [Set up a two-host grant](https://github.com/yannelli/paseo-switchboard/blob/main/OVERVIEW.md#remote-controls).
+**Remote controls** are available between paired Paseo hosts in Allow all. In strict mode, grant a specific caller, target and operation independently on both hosts. Choose capacity, agent status, idle reload or start/stop of a named Paseo workspace script. Use **Network** for owner controls. [Set up a two-host grant](https://github.com/yannelli/paseo-switchboard/blob/main/OVERVIEW.md#remote-controls).
 
 ## Include Dispatch tasks
 
 The optional `paseo-dispatch.zip` includes the sharing controls. Use it on the same daemon as Switchboard. For a new installation, extract it and run `paseo plugin add "$PWD/paseo-dispatch"`. For a directory-backed installation, back up the existing source and board before updating its files, then run `paseo plugin reload paseo-dispatch`. Don't add a duplicate ID.
 
 1. In **Dispatch → Project settings → Project access**, select the project, copy its **Project ID** and turn on **Publish snapshots**. This shares tasks, decisions, links and recent history. Agent tools are controlled separately.
-2. In **Switchboard → Project settings → Access → Edit access**, enter that Dispatch ID, enable **Outbound** for the browser's owner address and save. Use **Custom** or **Full** on the host. Give the host full hub access. The browser can have read-only access.
-3. For owner actions, grant the browser full access, enable **Inbound** for its owner address, and turn on **Allow done and answer** in Switchboard and **Accept owner actions** in Dispatch. Both are off by default.
+2. In **Switchboard → Project settings → Access → Edit access**, enter that Dispatch ID and save. In strict mode, also enable **Outbound** for the browser's owner address and choose **Custom** or **Full** on the host.
+3. To allow changes, enable **Accept owner actions** in Dispatch. In strict mode, grant both devices full access, enable **Inbound** for the browser and turn on **Allow done and answer** in Switchboard.
 4. **Answer** records the note and returns the item to Tasks without prompting an agent. **Mark done** closes it in Dispatch. Neither merges code or deploys anything. Wait for the source to confirm. If the item changed, review its current revision before retrying.
 
 **Dispatch itself** runs inside Paseo. Connect the iPhone or Mac Paseo client to the daemon that holds the board. Use `paseo daemon pair` on that daemon and the pairing link or QR code in Paseo. This is separate from a Switchboard pairing code.
 
 ## Access and recovery
 
-- Device list: **Enter** opens details. **p** there pauses or resumes. **x** revokes. **n** edits operator notes. In project access select **o** to remove a grant. From the list, **l** locks the hub, **b** backs up and **a** opens the audit log.
+- For local recovery, use `switchboard admin ID on` for an active Paseo host or `switchboard pair-admin` for a new one. Use `switchboard strict on` for strict mode or `switchboard strict off` for Allow all. Restored backups require a local unlock before plugin management resumes.
+- Console device list: **Enter** opens details. **p** there pauses or resumes. **x** revokes. **n** edits operator notes. In project access select **o** to remove a grant. From the list, **l** locks the hub, **b** backs up and **a** opens the audit log.
 - Use `./switchboard status` for IDs. Run `./switchboard block ID OTHER_ID` to stop discovery and delivery in both directions and delete messages between the devices on the hub. Use `unblock` with the same IDs to allow future traffic. Existing project grants still apply.
 - The hub retains messages for up to seven days. It sees routes, device profiles, timestamps and event types, not plaintext message bodies. Trusted clients store keys and local message copies. Revocation takes effect on the hub immediately; it cannot erase copies already delivered to an offline device. Turning off publication stops new snapshots. Remove the hub grant to withdraw access.
 - Use **Settings → Add passkey** to require online verification at launch. This protects access to the hub, not the browser's local storage. Without a passkey the app can reopen its last synced inbox offline. Protect the device and its OS account. If a passkey is lost, revoke and pair again.

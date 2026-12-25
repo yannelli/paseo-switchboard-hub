@@ -118,6 +118,10 @@ func (w *wizard) lxc(manage bool) error {
 	if err != nil {
 		return err
 	}
+	access, err := w.access()
+	if err != nil {
+		return err
+	}
 	fmt.Fprintf(w.out, "New unprivileged Debian CT %s: %s\n2 cores, 1024 MiB RAM, 8 GiB on %s, DHCP on %s, start on boot.\n%s → %s inside the guest.\n", id, template, storage, bridge, origin, guestUpstream)
 	if ok, err := w.confirm("Create CT " + id + " and enable Switchboard?"); err != nil || !ok {
 		return err
@@ -130,7 +134,7 @@ func (w *wizard) lxc(manage bool) error {
 	if err = g.verify(); err != nil {
 		return err
 	}
-	if err = g.deploy(binary, origin); err != nil {
+	if err = g.deploy(binary, origin, access); err != nil {
 		return fmt.Errorf("CT %s was created; inspect it before retrying: %w", id, err)
 	}
 	return nil

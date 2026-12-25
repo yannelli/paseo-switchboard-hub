@@ -32,7 +32,7 @@ const existing = `[{
 }]`
 
 func TestComposeInstall(t *testing.T) {
-	f := testWizard(t, "1", "2", "", "", origin+"/", "y")
+	f := testWizard(t, "1", "2", "", "", origin+"/", "", "y")
 	base := "docker compose --project-name switchboard --file " + filepath.Join(f.root, "compose.yaml")
 	f.respond = func(c *exec.Cmd) (string, error) {
 		if c.Args[1] == "context" {
@@ -60,7 +60,7 @@ func TestComposeInstall(t *testing.T) {
 		"docker image ls -q switchboard-switchboard:latest",
 		base+" config --format json",
 		base+" up -d --build --no-recreate switchboard",
-		base+" exec -T switchboard switchboard setup --url "+origin+" --listen :8787",
+		base+" exec -T switchboard switchboard setup --url "+origin+" --listen :8787 --strict=false",
 		f.exe+" edge "+origin+" http://127.0.0.1:8787")
 }
 
@@ -74,7 +74,7 @@ func TestComposeRefusals(t *testing.T) {
 	}
 	for _, conflict := range []string{"ps", "volume", "network", "image", "daemon", "config", "port", "remote"} {
 		t.Run(conflict, func(t *testing.T) {
-			f := testWizard(t, "1", "2", "other", "9001", origin, "y")
+			f := testWizard(t, "1", "2", "other", "9001", origin, "", "y")
 			if conflict == "port" {
 				f.checkPort = func(string) error { return errors.New("port in use") }
 			}
