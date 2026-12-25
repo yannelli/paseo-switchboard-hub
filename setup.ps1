@@ -27,6 +27,40 @@
         & $exe install $Kit
     }
 
-    Start-Switchboard $PSScriptRoot
-    exit $LASTEXITCODE
+    # Running the file uses the extracted kit. A pasted irm | iex has no script directory.
+    if ($PSScriptRoot) {
+        Start-Switchboard $PSScriptRoot
+        exit $LASTEXITCODE
+    }
+
+    $ProgressPreference = 'SilentlyContinue'
+    $base = 'https://github.com/yannelli/paseo-switchboard-hub/releases/latest/download'
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("switchboard-" + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    $protocol = [Net.ServicePointManager]::SecurityProtocol
+    try {
+        if ($PSVersionTable.PSVersion.Major -lt 6) {
+            [Net.ServicePointManager]::SecurityProtocol = $protocol -bor [Net.SecurityProtocolType]::Tls12
+        }
+        Write-Host 'Downloading Switchboard setup...'
+        $zip = Join-Path $tmp 'switchboard-setup.zip'
+        $sums = Join-Path $tmp 'SHA256SUMS'
+        Invoke-WebRequest "$base/SHA256SUMS" -UseBasicParsing -OutFile $sums
+        $entry = @(Get-Content -LiteralPath $sums | Where-Object { $_ -match '^[0-9a-f]{64}  switchboard-setup\.zip$' })
+        if ($entry.Count -ne 1) { throw 'Missing or invalid Switchboard checksum.' }
+
+        Invoke-WebRequest "$base/switchboard-setup.zip" -UseBasicParsing -OutFile $zip
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne $entry[0].Substring(0, 64)) {
+            throw 'Switchboard checksum mismatch. Setup stopped.'
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $tmp)
+        Start-Switchboard (Join-Path $tmp 'switchboard')
+        if ($LASTEXITCODE -ne 0) { throw "Switchboard setup exited with code $LASTEXITCODE." }
+    } finally {
+        if ($PSVersionTable.PSVersion.Major -lt 6) {
+            [Net.ServicePointManager]::SecurityProtocol = $protocol
+        }
+        Remove-Item -LiteralPath $tmp -Recurse -Force
+    }
 }

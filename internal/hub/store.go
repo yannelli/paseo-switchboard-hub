@@ -27,7 +27,7 @@ import (
 	_ "time/tzdata"
 )
 
-const Version = "0.2.0"
+const Version = "0.2.1"
 const schema = `
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT UNIQUE, token TEXT UNIQUE, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS invites (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);

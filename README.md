@@ -4,12 +4,28 @@ Run one hub for the devices you want to connect. It serves the web inbox, queues
 
 ## Guided setup
 
-[Download the setup ZIP](https://github.com/yannelli/paseo-switchboard-hub/releases/latest/download/switchboard-setup.zip) while signed in to GitHub. Check the file against **SHA256SUMS** on the [release page](https://github.com/yannelli/paseo-switchboard-hub/releases/latest). Extract it and open a terminal in the **switchboard** folder.
+Run one command on the machine you want to set up. It downloads the latest kit, checks its SHA-256 and opens the wizard. Run it again to manage an installation.
+
+**Windows PowerShell 5.1 or later**
+
+```powershell
+irm https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main/setup.ps1 | iex
+```
+
+**macOS, Linux or Proxmox** (requires `curl` and `unzip`)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main/install.sh | sh
+```
+
+**Offline setup**
+
+[Download the setup ZIP](https://github.com/yannelli/paseo-switchboard-hub/releases/latest/download/switchboard-setup.zip). Check the file against **SHA256SUMS** on the [release page](https://github.com/yannelli/paseo-switchboard-hub/releases/latest). Extract it and open a terminal in the **switchboard** folder.
 
 - **macOS, Linux or Proxmox:** `sh setup.sh`
 - **Windows PowerShell:** `.\setup.ps1`. If scripts are restricted, run `.\dist\windows-amd64\switchboard.exe install` or use `windows-arm64` on ARM.
 
-Choose a role:
+### Choose a role
 
 1. **Install a server** → Native, Docker Compose or Proxmox LXC. Native installs to `~/.switchboard-tools/bin`. It keeps the existing configuration and won't overwrite the binary.
 2. **Manage a server** → choose the same deployment. Use this to open the console or check status, back up or start the service.
@@ -173,3 +189,5 @@ Unchanged polls and socket checks update presence at most once per device per 30
 ## Build from source
 
 Use Go 1.27.5. Run `go test ./...`, `go vet ./...` and `scripts/build.sh`. This produces all six targets under `dist/` and supplies the binaries for Docker. Run `node --test tests/routing.test.mjs` with Node 24. With Playwright and Chromium installed, run `NODE_PATH=$(npm root -g) node web-tests/browser.cjs` for the synthetic browser checks. To package a release, run `scripts/package.sh /path/to/new-output ../paseo-switchboard` after building. Pass a compatible Dispatch checkout as the third argument for its optional ZIP.
+
+Run `pwsh -NoProfile -File tests/setup.test.ps1` to check Windows architecture selection. On Linux, run `sh tests/install.sh /path/to/new-output` with PowerShell and util-linux installed to test the two download commands against the local release.
