@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -17,6 +18,8 @@ func press(m tea.Model, keys ...string) tea.Cmd {
 		switch key {
 		case "enter":
 			msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+		case "down":
+			msg = tea.KeyPressMsg{Code: tea.KeyDown}
 		case "esc":
 			msg = tea.KeyPressMsg{Code: tea.KeyEsc}
 		case "clear":
@@ -37,11 +40,12 @@ func TestSetup(t *testing.T) {
 		keys      []string
 		want      Config
 	}{
-		{false, []string{"enter", "enter", "enter"}, Config{URL: "http://localhost:8787", Listen: loopback}},
-		{false, []string{"j", "enter", "https://hub.local/", "enter", "enter", "enter", "enter"}, Config{URL: "https://hub.local", Listen: loopback}},
-		{true, []string{"enter", "https://hub.local", "enter", "enter", "enter"}, Config{URL: "https://hub.local", Listen: ":8787"}},
-		{false, []string{"j", "j", "enter", "https://hub.example.com", "enter", "enter", "enter"}, Config{URL: "https://hub.example.com", Listen: loopback, Cloudflare: true}},
-		{false, []string{"k", "enter", "hub.example.com", "enter", "a@example.com", "enter", "/backups", "enter", "enter"}, Config{URL: "https://hub.example.com", Listen: ":443", AutoTLS: true, Email: "a@example.com", BackupDir: "/backups"}},
+		{false, []string{"enter", "enter", "enter", "enter"}, Config{URL: "http://localhost:8787", Listen: loopback}},
+		{false, []string{"j", "enter", "https://hub.local/", "enter", "enter", "enter", "enter", "enter"}, Config{URL: "https://hub.local", Listen: loopback}},
+		{true, []string{"enter", "https://hub.local", "enter", "enter", "enter", "enter"}, Config{URL: "https://hub.local", Listen: ":8787"}},
+		{false, []string{"j", "j", "enter", "https://hub.example.com", "enter", "enter", "enter", "enter"}, Config{URL: "https://hub.example.com", Listen: loopback, Cloudflare: true}},
+		{false, []string{"k", "enter", "hub.example.com", "enter", "a@example.com", "enter", "/backups", "enter", "enter", "enter"}, Config{URL: "https://hub.example.com", Listen: ":443", AutoTLS: true, Email: "a@example.com", BackupDir: "/backups"}},
+		{false, []string{"enter", "enter", "down", "enter", "enter"}, Config{URL: "http://localhost:8787", Listen: loopback, Strict: true}},
 	} {
 		w := newWizard(tc.container)
 		press(w, tc.keys...)
@@ -64,7 +68,8 @@ type fake struct {
 func (a *fake) Snapshot() (Dashboard, error) { return a.data, nil }
 func (a *fake) Do(c Command) (string, error) {
 	a.calls = append(a.calls, c)
-	if c.Action == "pair" {
+	if c.Action == "pair" || c.Action == "pair-admin" {
+		a.data.InviteExpires = time.Now().Add(5 * time.Minute).UnixMilli()
 		return "01234567", nil
 	}
 	return "", nil
@@ -145,6 +150,19 @@ func TestPairView(t *testing.T) {
 	press(m, "esc")
 	if m.code != "" || m.qr != "" {
 		t.Fatal("code retained")
+	}
+}
+
+func TestAdminPairView(t *testing.T) {
+	m, a := fixture("active")
+	m.Update(press(m, "m")())
+	if a.calls[0].Action != "pair-admin" || !strings.Contains(m.View().Content, "01234567") || m.qr != "" {
+		t.Fatal("expected a Paseo-only admin code")
+	}
+	a.data.InviteExpires = 0
+	m.Update(m.run(Command{})())
+	if m.code != "" || m.page != devices {
+		t.Fatal("consumed code retained")
 	}
 }
 

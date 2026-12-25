@@ -40,7 +40,7 @@ func (m *manager) View() tea.View {
 	case projects:
 		title = "Project access"
 		keys = "↑↓  choose   Enter  edit   n  new   Esc  back"
-		body = bold.Render(clean(d.Name)) + "\n" + muted.Render("Browsers need matching project grants.") + "\n\n"
+		body = bold.Render(clean(d.Name)) + "\n" + muted.Render("Choose access for this device.") + "\n\n"
 		slugs := projectNames(d)
 		start := max(0, m.project-max(1, m.height-12)+1)
 		for j := start; j < len(slugs) && j < start+m.height; j++ {
@@ -80,11 +80,11 @@ func (m *manager) deviceList(i int) (string, string) {
 	if m.stale {
 		state = warn.Render("○ Offline")
 	}
-	keys := "↑↓ select  Enter open  p pair  d diagnostics  a audit  b backup  l " + lock + "  q quit"
+	keys := "↑↓ select  Enter open  p pair  m admin code  d diagnostics  a audit  b backup  l " + lock + "  q quit"
 	body := state + "   " + clean(m.data.URL) + "\n" + muted.Render(m.queue()) + "\n\n"
 	ds := m.data.Devices
 	if len(ds) == 0 {
-		return body + bold.Render("No devices yet") + "\nPress p to pair a device.", keys
+		return body + bold.Render("No devices yet") + "\nPress m for your first Paseo admin code.", keys
 	}
 	rows := max(1, m.height-8-lipgloss.Height(lipgloss.Wrap(keys, m.cols(), "")))
 	start := max(0, i-rows+1)

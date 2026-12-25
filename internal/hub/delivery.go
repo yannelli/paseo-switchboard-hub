@@ -29,7 +29,7 @@ type event struct {
 }
 
 func (d *device) allows(project, alias string) bool {
-	if d.Status != "active" || d.Projects[project] == "" {
+	if d.Status != "active" || d.grant(project) == "" {
 		return false
 	}
 	if alias == "owner" {
@@ -41,14 +41,14 @@ func (p packet) allowed(src, dst *device) bool {
 	if src.Blocked[dst.ID] || dst.Blocked[src.ID] {
 		return false
 	}
-	if src.ID != p.From || dst.ID != p.To || p.From == p.To || src.Projects[p.Project] != "full" || !src.allows(p.Project, p.Source) || !dst.allows(p.Project, p.Target) {
+	if src.ID != p.From || dst.ID != p.To || p.From == p.To || src.grant(p.Project) != "full" || !src.allows(p.Project, p.Source) || !dst.allows(p.Project, p.Target) {
 		return false
 	}
 	switch p.Kind {
 	case "observe":
 		return src.Kind == "host" && dst.Kind == "browser" && p.Source != "owner" && p.Target == "owner"
 	case "remote", "remote-result":
-		return src.Kind == "host" && dst.Kind == "host" && dst.Projects[p.Project] == "full" &&
+		return src.Kind == "host" && dst.Kind == "host" && dst.grant(p.Project) == "full" &&
 			(p.Kind == "remote" && p.Target != "owner" && p.ID == p.Thread || p.Kind == "remote-result" && p.Source != "owner" && p.ID != p.Thread)
 	case "dispatch", "decision":
 		return src.Kind == "host" && dst.Kind == "browser" && p.Source == "owner" && p.Target == "owner"

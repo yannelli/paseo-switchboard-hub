@@ -28,6 +28,7 @@ type manager struct {
 	dialog          Command
 	field           field
 	code, qr        string
+	adminCode       bool
 	expires         time.Time
 	notice, problem string
 	stale           bool
@@ -122,15 +123,17 @@ func (m *manager) receive(r result) tea.Cmd {
 		if m.page == audit {
 			m.offset = min(m.offset, max(0, len(m.data.Audit)-1))
 		}
-		if m.page == pairing && m.data.Locked {
+		if m.page == pairing && (m.data.Locked || m.data.InviteExpires == 0 || m.data.InviteExpires != m.expires.UnixMilli()) {
 			m.closePairing()
 		}
 	}
 	if r.err != nil {
 		m.problem = clean(r.err.Error())
-	} else if r.command.Action == "pair" && !m.stale && !m.data.Locked {
-		m.showPairing(r.message)
-	} else if r.command.Action != "" && r.command.Action != "pair" {
+	} else if r.command.Action == "pair" || r.command.Action == "pair-admin" {
+		if !m.stale && !m.data.Locked && m.data.InviteExpires > time.Now().UnixMilli() {
+			m.showPairing(r.message, r.command.Action == "pair-admin")
+		}
+	} else if r.command.Action != "" {
 		m.notice = clean(r.message)
 		if m.notice == "" {
 			m.notice = "✓ " + actionNames[r.command.Action] + " complete"
@@ -221,10 +224,13 @@ func (m *manager) navigate(key string) tea.Cmd {
 			m.page, m.offset = audit, 0
 		case "d":
 			m.page = diagnostics
-		case "p":
+		case "p", "m":
 			if m.data.Locked {
 				m.problem = "Unlock before pairing."
 			} else if !m.stale {
+				if key == "m" {
+					return m.run(Command{Action: "pair-admin"})
+				}
 				return m.run(Command{Action: "pair"})
 			}
 		case "b":

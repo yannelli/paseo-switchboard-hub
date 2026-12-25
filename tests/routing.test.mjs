@@ -21,8 +21,8 @@ const address='127.0.0.1:'+port.address().port;
 port.close();
 const url='http://'+address;
 let server;
-async function start(){
- server=spawn(binary,['serve'],{env,stdio:['ignore','ignore','inherit']});
+async function start(environment=env){
+ server=spawn(binary,['serve'],{env:environment,stdio:['ignore','ignore','inherit']});
  for(let i=0;i<100;i++){
    try{if((await fetch(url+'/health')).ok)return}catch(e){if(e.cause?.code!=='ECONNREFUSED')throw e}
    await pause(50);
@@ -34,8 +34,62 @@ async function stop(){
 }
 after(async()=>{await stop();rmSync(dir,{recursive:true,force:true})});
 
+test('Allow all, admin pairing, project overrides and persistent strict mode',async t=>{
+ const home={...env,SWITCHBOARD_DATA:join(dir,'default')};
+ const cli=(...args)=>execFileSync(binary,args,{env:home,encoding:'utf8'}).trim();
+ const code=cli('setup','--url',url,'--listen',address).match(/(\d{8})$/)[1];
+ await start(home);
+ t.after(stop);
+ await assert.rejects(pair(url,code,'phone','browser'),{status:400});
+ const desk=connect(await pair(url,code,'desk','host'));
+ await assert.rejects(pair(url,code,'reuse','host'),{status:400});
+ const view=()=>desk.manage({action:'view'});
+ const manage=async(action,fields={})=>desk.manage({action,revision:(await view()).Revision,...fields});
+ const state=await desk.state();
+ assert.ok(state.admin && state.allowAll);
+ assert.deepEqual(state.self.projects,{general:'full'});
+ const invite=await manage('pair');
+ assert.ok(invite.qr.startsWith('iVBOR'));
+ const other=await pair(url,invite.message,'west','host');
+ const west=connect(other);
+ assert.equal((await west.state()).admin,false);
+ await assert.rejects(west.manage({action:'view'}),{status:403});
+ await manage('admin',{id:other.id,value:'on'});
+ assert.equal((await west.manage({action:'view'})).Strict,false);
+ await manage('admin',{id:other.id,value:'off'});
+ await assert.rejects(west.manage({action:'view'}),{status:403});
+ const phone=connect(await pair(url,(await manage('pair')).message,'phone','browser'));
+ const message={project:'general',source:'owner',target:'owner',kind:'ask',to:other.id,body:{title:'Ready?',text:'Check'}};
+ await phone.send(message);
+ assert.deepEqual((await west.inbox())[0].body,message.body);
+ await west.publish({description:'',tags:[],platform:'',endpoints:[{project:'lab',address:'build',title:'Build',capabilities:[]}]});
+ assert.equal((await phone.state()).self.projects.lab,'full');
+ await manage('grant',{id:other.id,project:'lab',value:'off'});
+ assert.equal((await west.state()).self.projects.lab,undefined);
+ await assert.rejects(phone.send({...message,project:'lab'}));
+ await manage('strict',{value:'on'});
+ await stop();
+ await start(home);
+ assert.equal((await view()).Strict,true);
+ assert.deepEqual((await west.state()).self.projects,{});
+ assert.deepEqual((await view()).Projects.sort(),['general','lab']);
+ const pending=connect(await pair(url,(await manage('pair')).message,'new','browser'));
+ await assert.rejects(pending.state(),{status:409});
+ await manage('strict',{value:'off'});
+ assert.equal((await pending.state()).self.projects.lab,'full');
+ assert.equal((await west.state()).self.projects.lab,undefined);
+ const {message:backup}=await manage('backup');
+ await stop();
+ const restored={...home,SWITCHBOARD_DATA:join(dir,'recovery')};
+ execFileSync(binary,['restore',backup],{env:restored});
+ await start(restored);
+ await assert.rejects(view(),{status:503});
+ execFileSync(binary,['unlock'],{env:restored});
+ assert.equal((await view()).Locked,false);
+});
+
 test('two hosts, one browser, restart and revocation',async()=>{
- admin('setup','--url',url,'--listen',address);
+ admin('setup','--strict','--url',url,'--listen',address);
  await start();
  async function attach(name,kind){
   const code=admin('pair');

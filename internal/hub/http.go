@@ -56,66 +56,80 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 	var out any
 	var changed []string
 	var actor string
-	err := h.transaction(func(tx *sql.Tx) error {
-		if op == "pair" {
-			var v pairing
-			if err := decode(r, &v); err != nil {
+	var err error
+	if op == "manage" {
+		out, err = h.manage(r)
+	} else {
+		err = h.transaction(func(tx *sql.Tx) error {
+			if op == "pair" {
+				var v pairing
+				if err := decode(r, &v); err != nil {
+					return err
+				}
+				var err error
+				out, err = h.pair(tx, v)
+				changed = []string{""}
 				return err
 			}
-			var err error
-			out, err = h.pair(tx, v)
-			return err
-		}
-		raw := r.Header.Get("Authorization")
-		token, ok := strings.CutPrefix(raw, "Bearer ")
-		if !ok {
-			return unauthorized
-		}
-		d, err := h.authenticate(tx, token, r.Header.Get("X-Unlock"), op == "login" || op == "unlock")
-		if err != nil {
-			return err
-		}
-		actor = d.Name
-		save := d.seenDue
-		switch op {
-		case "state":
-			out, err = h.state(tx, d)
-		case "publish":
-			var p Profile
-			if err = decode(r, &p); err == nil {
-				save = save || !reflect.DeepEqual(d.Profile, p)
-				err = publish(d, p)
+			raw := r.Header.Get("Authorization")
+			token, ok := strings.CutPrefix(raw, "Bearer ")
+			if !ok {
+				return unauthorized
 			}
-		case "send":
-			var p packet
-			if err = decode(r, &p); err == nil {
-				out, err = h.send(tx, d, p)
-				changed = []string{p.To, p.From}
+			d, err := h.authenticate(tx, token, r.Header.Get("X-Unlock"), op == "login" || op == "unlock")
+			if err != nil {
+				return err
 			}
-		case "inbox":
-			var q struct{ After int64 }
-			if err = decode(r, &q); err == nil {
-				out, err = inbox(tx, d, q.After)
+			actor = d.Name
+			save := d.seenDue
+			switch op {
+			case "state":
+				out, err = h.state(tx, d)
+			case "publish":
+				var p Profile
+				if err = decode(r, &p); err == nil {
+					save = save || !reflect.DeepEqual(d.Profile, p)
+					err = publish(d, p)
+					if err == nil && d.allowAll && save {
+						for _, e := range p.Endpoints {
+							if err = remember(tx, e.Project); err != nil {
+								return err
+							}
+						}
+						changed = []string{""}
+					}
+				}
+			case "send":
+				var p packet
+				if err = decode(r, &p); err == nil {
+					out, err = h.send(tx, d, p)
+					changed = []string{p.To, p.From}
+				}
+			case "inbox":
+				var q struct{ After int64 }
+				if err = decode(r, &q); err == nil {
+					out, err = inbox(tx, d, q.After)
+				}
+			case "ack":
+				var q struct{ IDs []string }
+				if err = decode(r, &q); err == nil {
+					changed, err = ack(tx, d, q.IDs)
+				}
+			case "notifications":
+				err = subscribe(d, r)
+				save = true
+			case "register", "enroll", "login", "unlock":
+				out, err = h.passkey(d, op, r)
+				save = true
+			default:
+				return invalid
 			}
-		case "ack":
-			var q struct{ IDs []string }
-			if err = decode(r, &q); err == nil {
-				changed, err = ack(tx, d, q.IDs)
+			if err != nil || !save {
+				return err
 			}
-		case "notifications":
-			err = subscribe(d, r)
-			save = true
-		case "register", "enroll", "login", "unlock":
-			out, err = h.passkey(d, op, r)
-			save = true
-		default:
-			return invalid
-		}
-		if err != nil || !save {
-			return err
-		}
-		return d.save(tx)
-	})
+			return d.save(tx)
+		})
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		var p *problem

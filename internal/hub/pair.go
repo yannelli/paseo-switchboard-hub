@@ -4,6 +4,7 @@ import (
 	"crypto/ecdh"
 	"database/sql"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"time"
 )
@@ -44,15 +45,28 @@ func (h *Hub) pair(tx *sql.Tx, r pairing) (any, error) {
 	if !namePattern.MatchString(r.Name) || (r.Kind != "browser" && r.Kind != "host") || len(r.Code) != 8 {
 		return nil, invalid
 	}
-	result, err := tx.Exec("DELETE FROM invites WHERE hash=? AND expires>?", hash(r.Code), now())
+	var code string
+	admin := hash("admin:" + r.Code)
+	err = tx.QueryRow("DELETE FROM invites WHERE hash IN (?,?) AND expires>? RETURNING hash", hash(r.Code), admin, now()).Scan(&code)
+	if errors.Is(err, sql.ErrNoRows) || code == admin && r.Kind != "host" {
+		return nil, &problem{400, "Code expired or invalid."}
+	}
 	if err != nil {
 		return nil, err
 	}
-	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return nil, &problem{400, "Code expired or invalid."}
+	var strict bool
+	if err = tx.QueryRow("UPDATE policy SET revision=revision+1 RETURNING strict").Scan(&strict); err != nil {
+		return nil, err
 	}
 	id, token := hash(r.Key), fresh()+fresh()
-	d := device{Peer: Peer{ID: id, Name: strings.ToLower(r.Name), Kind: r.Kind, Key: r.Key, Projects: map[string]string{}, Profile: Profile{Tags: []string{}, Endpoints: []Endpoint{}}}, Status: "pending", Created: now()}
+	d := device{Peer: Peer{ID: id, Name: strings.ToLower(r.Name), Kind: r.Kind, Key: r.Key, Projects: map[string]string{}, Profile: Profile{Tags: []string{}, Endpoints: []Endpoint{}}}, Status: "active", Admin: code == admin, Created: now()}
+	label := "Paired: "
+	if strict && !d.Admin {
+		d.Status = "pending"
+		label = "Approval requested: "
+	} else if d.Admin {
+		label = "Admin paired: "
+	}
 	if _, err = tx.Exec("INSERT INTO devices VALUES(?,?,?,?)", id, d.Name, hash(token), "{}"); err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return nil, &problem{409, "Device name already used."}
@@ -62,7 +76,7 @@ func (h *Hub) pair(tx *sql.Tx, r pairing) (any, error) {
 	if err = d.save(tx); err != nil {
 		return nil, err
 	}
-	if err = audit(tx, "Approval requested: "+d.Name+" "+digest(d.Key)); err != nil {
+	if err = audit(tx, label+d.Name+" "+digest(d.Key)); err != nil {
 		return nil, err
 	}
 	return map[string]string{"id": id, "token": token}, nil
@@ -96,16 +110,31 @@ func (h *Hub) state(tx *sql.Tx, self *device) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	names, err := projectNames(tx)
+	if err != nil {
+		return nil, err
+	}
+	current := *self
+	current.Projects = current.access(names)
 	peers := []Peer{}
 	for _, d := range devices {
 		if d.ID == self.ID || d.Status != "active" || d.Blocked[self.ID] || self.Blocked[d.ID] {
 			continue
 		}
-		if p := visible(d, self); len(p.Projects) > 0 {
+		d.Projects = d.access(names)
+		if p := visible(d, &current); len(p.Projects) > 0 {
 			peers = append(peers, p)
 		}
 	}
-	return map[string]any{"self": visible(self, self), "peers": peers, "vapid": h.public, "passkey": self.Credential != nil}, nil
+	var excluded []string
+	if self.allowAll {
+		for name, mode := range self.Overrides {
+			if mode == "off" {
+				excluded = append(excluded, name)
+			}
+		}
+	}
+	return map[string]any{"excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Credential != nil}, nil
 }
 func publish(d *device, p Profile) error {
 	if d.Kind != "host" {
@@ -122,7 +151,7 @@ func publish(d *device, p Profile) error {
 	found := map[string]bool{}
 	for _, e := range p.Endpoints {
 		k := e.Project + ":" + e.Address
-		if d.Projects[e.Project] == "" {
+		if d.grant(e.Project) == "" {
 			return denied
 		}
 		if found[k] || !slug.MatchString(e.Address) || len(e.Title) > 180 || len(e.Capabilities) > 32 {

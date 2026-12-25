@@ -128,6 +128,9 @@ func Restore(src, dest string) error {
 	if _, err = h.Do(console.Command{Action: "lock"}); err != nil {
 		return err
 	}
+	if _, err = h.db.Exec("UPDATE policy SET recovery=1"); err != nil {
+		return err
+	}
 	cfg.BackupDir = ""
 	return SaveConfig(dest, cfg)
 }

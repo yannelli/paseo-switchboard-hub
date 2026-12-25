@@ -93,7 +93,7 @@ export function connect(credentials) {
     for (const reconnect of refresh) reconnect();
   }
   return {
-    state, publish: profile => api('publish', profile),
+    state, manage: command => api('manage', command), publish: profile => api('publish', profile),
     enroll: () => passkey(true), unlock: () => passkey(false),
     notifications: (sub, prefs) => api('notifications', {
       subscription: sub && { endpoint: sub.endpoint, keys: sub.keys }, prefs

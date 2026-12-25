@@ -27,9 +27,11 @@ import (
 	_ "time/tzdata"
 )
 
-const Version = "0.2.1"
+const Version = "0.3.0"
 const schema = `
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT UNIQUE, token TEXT UNIQUE, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS policy (id INTEGER PRIMARY KEY, strict INTEGER NOT NULL, revision INTEGER NOT NULL, recovery INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS projects (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS invites (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS events (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, sender TEXT, recipient TEXT, project TEXT,
@@ -78,6 +80,9 @@ type Peer struct {
 type device struct {
 	Peer
 	Status, Notes string
+	Admin         bool
+	Overrides     map[string]string `json:",omitempty"`
+	allowAll      bool
 	Blocked       map[string]bool
 	Created       int64
 	Credential    *wa.Credential
@@ -156,7 +161,10 @@ func (h *Hub) init() error {
 	if _, err = h.db.Exec("INSERT OR IGNORE INTO settings VALUES(1,0,?,?)", private, public); err != nil {
 		return err
 	}
-	return h.db.QueryRow("SELECT private,public FROM settings WHERE id=1").Scan(&h.private, &h.public)
+	if err = h.db.QueryRow("SELECT private,public FROM settings WHERE id=1").Scan(&h.private, &h.public); err != nil {
+		return err
+	}
+	return h.initPolicy()
 }
 func (h *Hub) Close() error { return errors.Join(h.flushLogs(), h.db.Close()) }
 
@@ -195,7 +203,8 @@ func checkEnabled(tx *sql.Tx) error {
 }
 func get(tx *sql.Tx, id string) (*device, error) {
 	var s string
-	if err := tx.QueryRow("SELECT data FROM devices WHERE id=?", id).Scan(&s); err != nil {
+	var strict bool
+	if err := tx.QueryRow("SELECT data,strict FROM devices,policy WHERE devices.id=? AND policy.id=1", id).Scan(&s, &strict); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, denied
 		}
@@ -205,6 +214,7 @@ func get(tx *sql.Tx, id string) (*device, error) {
 	if err := json.Unmarshal([]byte(s), &d); err != nil {
 		return nil, err
 	}
+	d.allowAll = !strict
 	d.Online = d.Status == "active" && now()-d.Seen < 65000
 	return &d, nil
 }
@@ -240,6 +250,10 @@ func (h *Hub) authenticate(tx *sql.Tx, token, session string, unlock bool) (*dev
 	if err := checkEnabled(tx); err != nil {
 		return nil, err
 	}
+	return h.identity(tx, token, session, unlock)
+}
+
+func (h *Hub) identity(tx *sql.Tx, token, session string, unlock bool) (*device, error) {
 	var id string
 	if token == "" {
 		return nil, unauthorized

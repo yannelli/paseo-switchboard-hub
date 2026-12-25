@@ -83,7 +83,7 @@ func (w *wizard) steps() []string {
 	case automatic:
 		steps = append(steps, "Domain", "Email")
 	}
-	return append(steps, "Backup directory", "Review")
+	return append(steps, "Backup directory", "Access", "Review")
 }
 
 func (w *wizard) goTo(step int) {
@@ -165,6 +165,11 @@ func (w *wizard) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "down", "j", "tab":
 			w.mode = (w.mode + 1) % setupMode(len(modes))
 		}
+	} else if w.steps()[w.step] == "Access" {
+		switch k.String() {
+		case "up", "down", "j", "k", "tab", "shift+tab":
+			w.config.Strict = !w.config.Strict
+		}
 	} else if w.step < len(w.steps())-1 {
 		w.field.edit(msg)
 	}
@@ -189,9 +194,21 @@ func (w *wizard) View() tea.View {
 		}
 		hint = []string{"Local only · http://localhost:8787", "Caddy, nginx or existing HTTPS.", "Outbound only · keep port 8787 private.", "Ports 443 and 80. Accepts Let’s Encrypt terms."}[w.mode]
 		keys = "↑↓  choose   Enter  next   Esc  cancel"
+	case "Access":
+		body += option(!w.config.Strict, "Allow all") + "\n" + option(w.config.Strict, "Strict mode") + "\n"
+		hint = "All projects, agent prompts and remote controls."
+		if w.config.Strict {
+			hint = "Approve devices and choose access per project."
+		}
+		keys = "↑↓  choose   Enter  next   Esc  back"
 	case "Review":
 		c := w.config
 		body += accent.Render(modes[w.mode]) + "\n" + c.URL + "\nListen   " + c.Listen
+		if c.Strict {
+			body += "\nAccess   Strict mode"
+		} else {
+			body += "\nAccess   Allow all"
+		}
 		if c.Email != "" {
 			body += "\nEmail    " + c.Email
 		}
@@ -213,7 +230,7 @@ func (w *wizard) View() tea.View {
 	case "Backup directory":
 		hint = "Optional · leave blank for the default."
 	}
-	if label != "Review" && w.step != 0 {
+	if label != "Review" && label != "Access" && w.step != 0 {
 		body += w.field.render(w.cols()) + "\n"
 	}
 	if hint != "" {

@@ -78,7 +78,7 @@ async function access(status) {
     return
   }
   if (status === 409) {
-    gate('Waiting for approval', el('p', '', `Match this fingerprint for ${credentials.name} on the hub.`),
+    gate('Waiting for approval', el('p', '', `Strict mode: compare this fingerprint for ${credentials.name} in Paseo → Network → Manage hub.`),
       el('code', '', await fingerprint(credentials.key)), button('Check approval', refresh, 'primary'), removeButton())
     return
   }

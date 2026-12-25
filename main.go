@@ -73,6 +73,9 @@ func run() (resultErr error) {
   switchboard manage           Open the management console
   switchboard status           Print local device IDs and access
   switchboard pair             Create a five-minute pairing code
+  switchboard pair-admin       Pair a trusted Paseo administrator
+  switchboard admin ID on|off  Change a paired host's admin role
+  switchboard strict on|off    Require approvals and explicit grants
   switchboard approve ID       Verify the fingerprint first
   switchboard grant ID PROJECT full|read|off
   switchboard block|unblock ID OTHER_ID
@@ -82,7 +85,8 @@ func run() (resultErr error) {
   switchboard restore PATH     Restore into a new SWITCHBOARD_DATA folder
   switchboard lock|unlock      Stop or resume network access
   switchboard version
-For unattended setup: switchboard setup --url https://hub.example.com --listen 127.0.0.1:8787`)
+For unattended setup: switchboard setup --url https://hub.example.com --listen 127.0.0.1:8787
+Access defaults to Allow all. Add --strict for approvals and explicit grants.`)
 		return nil
 	case "version", "--version":
 		fmt.Println(hub.Version)
@@ -145,6 +149,7 @@ For unattended setup: switchboard setup --url https://hub.example.com --listen 1
 				flags := flag.NewFlagSet("setup", flag.ContinueOnError)
 				flags.StringVar(&cfg.URL, "url", "http://localhost:8787", "public origin")
 				flags.StringVar(&cfg.Listen, "listen", "127.0.0.1:8787", "HTTP bind behind proxy")
+				flags.BoolVar(&cfg.Strict, "strict", false, "require approval and explicit grants")
 				flags.StringVar(&cfg.Email, "email", "", "contact")
 				flags.StringVar(&cfg.BackupDir, "backups", "", "backup directory")
 				if err = flags.Parse(args); err != nil {
@@ -192,7 +197,17 @@ For unattended setup: switchboard setup --url https://hub.example.com --listen 1
 	switch action {
 	case "setup":
 		fmt.Println("Configured", cfg.URL)
-		return nil
+		code, err := h.Do(console.Command{Action: "pair-admin"})
+		if err == nil {
+			fmt.Println("Paseo admin code (5 minutes):", code)
+		}
+		return err
+	case "migrate":
+		s, err := h.Snapshot()
+		if err == nil {
+			fmt.Println("Upgraded to", s.Version, "· Strict mode:", s.Strict)
+		}
+		return err
 	case "manage":
 		return console.Manage(h)
 	case "", "serve":
@@ -208,7 +223,9 @@ For unattended setup: switchboard setup --url https://hub.example.com --listen 1
 	if len(args) > 0 {
 		c.ID = args[0]
 	}
-	if action == "grant" {
+	if action == "strict" {
+		c.Value = c.ID
+	} else if action == "grant" {
 		if len(args) != 3 {
 			return errors.New("grant ID PROJECT full|read|off")
 		}
