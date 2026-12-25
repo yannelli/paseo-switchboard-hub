@@ -1,6 +1,6 @@
-const cache = 'dispatch-shell-1'
+const cache = 'dispatch-shell-2'
 const urls = new Set([
-  './', 'app.js', 'auth.js', 'board.js', 'ui.js', 'details.js', 'style.css',
+  './', 'app.js', 'auth.js', 'watch.js', 'board.js', 'ui.js', 'details.js', 'style.css',
   'manifest.webmanifest', 'mark.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   '/device.js?dispatch=1', '/master.js?dispatch=1',
 ].map(path => new URL(path, self.registration.scope).href))

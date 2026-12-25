@@ -84,8 +84,11 @@ func TestPrivateDispatch(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	watch := newPhoneWatch(t, b.Hub, cookies, second)
+	defer watch.close()
 	upload := dispatchUpload{Fingerprint: digest(pub), Version: "version01", Board: strings.Repeat("A", 48)}
 	post("/api/dispatch", upload, nil, 200)
+	watch.expectRefresh()
 	if strings.Contains(browser(dispatchRead{Host: "desk"}, 200), upload.Board) {
 		t.Fatal("before approval")
 	}
@@ -109,6 +112,8 @@ func TestPrivateDispatch(t *testing.T) {
 			t.Fatal("edit should only be delivered once")
 		}
 	}
+	watch.checkExpiry(upload)
+	post("/api/dispatch", upload, nil, 200)
 	if _, err = b.Do(console.Command{Action: "block", ID: "desk", Value: hash(pub)}); err != nil {
 		t.Fatal(err)
 	}
@@ -120,4 +125,5 @@ func TestPrivateDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	browser(dispatchRead{}, 401)
+	watch.expectClosed()
 }

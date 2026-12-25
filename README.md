@@ -90,7 +90,7 @@ Press Enter to accept the default backup folder. Choose access, then confirm the
 
 The console opens with the server running. **Quitting the combined console stops the server.** To keep it running separately, use `./switchboard setup` once if not already configured, then run `./switchboard serve` under your service manager and `./switchboard manage` in a terminal. Use the same OS account and data directory for both.
 
-A proxy must forward the original Host and Origin headers, allow WebSocket upgrades on `/api/watch`, and serve the whole origin, not a subpath. Keep the HTTP listener private. Check the public origin from each device: `/health` returns HTTP 204. Use a hostname rather than an IP for passkeys.
+A proxy must forward the original Host and Origin headers, allow WebSocket upgrades on `/api/watch` and `/dispatch/api/watch`, and serve the whole origin, not a subpath. Keep the HTTP listener private. Check the public origin from each device: `/health` returns HTTP 204. Use a hostname rather than an IP for passkeys.
 
 ### Cloudflare or reverse proxy
 
@@ -197,13 +197,15 @@ In Paseo, **Agents** shows cross-machine Switchboard messages separately from yo
 
 ## Install Dispatch on a phone
 
-Update the Hub, Switchboard plugin and Dispatch plugin together. On the board host, use the existing daemon home and the same plugin IDs. Back up the board and plugin sources first. For directory installs replace the source files, then run `paseo plugin reload paseo-switchboard` and `paseo plugin reload paseo-dispatch`. Do not install a second board. Keep that daemon running and the Switchboard host paired and unpaused.
+Update the Hub, Switchboard plugin and Dispatch plugin together. On the board host, use the existing daemon home and the same plugin IDs. Back up the board and plugin sources first. For directory installs replace the source files, then run `paseo plugin reload paseo-switchboard` and `paseo plugin reload paseo-dispatch`. Do not install a second board. Keep that daemon running and the Switchboard host paired and unpaused. Both plugin versions must support the private phone lease file. During an upgrade a mismatched host may stop syncing until both plugins are reloaded.
 
 1. Set up [the master passkey](#one-master-passkey) once. Use the same HTTPS hostname on the phone. The proxy must forward the whole origin, including cookies and POST requests on `/dispatch/api/` and `/api/dispatch`, without caching.
 2. Visit **/dispatch/**. On iPhone use **Share → Add to Home Screen**. On Android use **Install Dispatch** or the browser’s install menu. Open the installed app before signing in with the master passkey. This app has its own key and registration. In strict mode compare the phone fingerprint and approve the new Dispatch browser in **Manage hub**.
 3. In the original Dispatch plugin open **Project settings → Phone access**. Enter the fingerprint shown on the phone. Choose the projects this phone may read and edit. Optionally enable **Allow existing agent assignments**. Choose **Authorize phone**. This replaces the previous phone and does not include future projects.
 4. Compare the host fingerprint on the phone with **Switchboard → Network → Host fingerprint**. Only connect on a match. Enable notifications in Dispatch settings for generic inbox alerts. The app needs neither a project mapping nor a running Paseo client on the phone.
 5. **Answer** saves the answer and returns the item to Tasks. **Reply & assign** or **Assign** requires explicit confirmation and a connected project agent. It sends a fixed assignment with the item ID, never a custom prompt or new-agent settings. Marking an item handled does not merge or deploy anything.
+
+The installed app listens on `/dispatch/api/watch` with its own session cookies. Forward WebSocket upgrades with the original Origin and Host. Only change hints and heartbeats travel over this connection. If upgrades fail, the app reconnects with backoff and checks for changes every eight seconds while visible. This fallback never resends edits.
 
 The host exports selected projects to a private local phone folder. The Hub keeps only the latest encrypted snapshot in memory with a 12-second lease and accepts one pending encrypted edit per board. Keep snapshots below 6 MB. Browser storage holds a non-exportable device key, not the board. No offline edits or automatic retries. Allow all, normal browser pairing, project grants and agent access do not grant this channel.
 

@@ -1,9 +1,9 @@
-import {$, button, el, icon} from './ui.js'
+import {$, button, el, icon, notice} from './ui.js'
 import {capture, details} from './details.js'
 
 const labels = {inbox: 'Inbox', todo: 'Tasks', activity: 'Activity', working: 'Working', done: 'Handled', watching: 'Watching'}
 const wide = matchMedia('(min-width: 1024px)')
-let data, selected, project, save, currentItem
+let data, selected, project, save, currentItem, currentProject
 let queue = 'inbox'
 const query = $('#query')
 
@@ -62,7 +62,7 @@ function row({item, event}, current, name) {
   return node
 }
 
-function render() {
+function render(live = false) {
   if (!data) return
   const {items, projects} = data
   const names = new Map(projects.map(p => [p.id, p]))
@@ -123,10 +123,16 @@ function render() {
     }
   }
   list.scrollTop = offset
+  const source = names.get(active?.projectId)
+  const same = live === true && active && active.id === currentItem?.id && active.projectId === currentItem.projectId
+  const changed = same && (currentItem.revision !== active.revision || currentItem.stale !== active.stale)
+  const unchanged = same && !changed && JSON.stringify(currentProject) === JSON.stringify(source)
   currentItem = active
+  currentProject = source
+  if (unchanged) return
   if (!active) $('article').replaceChildren(el('h2', 'Select a task or decision'))
-  else details($('article'), active, names.get(active.projectId),
-    () => history.state?.detail ? history.back() : reset(), save)
+  else details($('article'), active, source, () => history.state?.detail ? history.back() : reset(),
+    save, same, changed)
 }
 
 function create() {
@@ -134,11 +140,26 @@ function create() {
 }
 
 export function update(board, submit, applied) {
-  const draft = $('article input')?.value
-  const old = currentItem
-  const focused = document.activeElement === $('article input')
-  const stale = !!$('#review-change')
-  if (draft && old) selected = old.id
+  const field = $('article input')
+  const dialog = $('dialog')
+  const editing = field && (field.value || field === document.activeElement)
+  if (!applied && currentItem && (editing || dialog.open)) selected = currentItem.id
+  if (dialog.open && data) {
+    const scopeChanged = data.projects.some(p => !board.projects.some(next => next.id === p.id))
+    const picker = dialog.querySelector('select[aria-label="Agent"]')
+    if (scopeChanged) {
+      dialog.close()
+      dialog.replaceChildren()
+    } else if (picker) {
+      const item = board.items.find(i => i.id === picker.dataset.item)
+      const agents = board.projects.find(p => p.id === item?.projectId)?.agents
+      if (!item || item.stale || String(item.revision) !== picker.dataset.revision ||
+          !agents?.some(a => a.id === picker.value)) {
+        dialog.close()
+        notice('Assignment changed. Review before assigning.')
+      }
+    }
+  }
   data = board
   save = submit
   if (applied) {
@@ -149,32 +170,21 @@ export function update(board, submit, applied) {
       return
     }
   }
-  render()
-  if (!applied && draft && old && currentItem?.id === old.id && $('article input')) {
-    const field = $('article input')
-    field.value = draft
-    if (stale || old.revision !== currentItem.revision) {
-      const controls = $('.actions')
-      controls.inert = true
-      const review = button('Item changed. Use latest revision', () => {
-        controls.inert = false
-        review.remove()
-        field.focus()
-      })
-      review.id = 'review-change'
-      field.after(review)
-    } else if (focused) field.focus()
-  }
+  render(!applied)
 }
 
 export function clear() {
-  data = project = selected = save = currentItem = null
+  data = project = selected = save = currentItem = currentProject = null
   queue = 'inbox'
   query.value = ''
   for (const path of ['#projects', '#queues', '#list', 'article', 'dialog']) $(path).replaceChildren()
   $('dialog').close()
 }
-export function inbox() { project = null; go('inbox') }
+export function inbox() {
+  if ($('dialog').open || $('article input')?.value || query.value || document.activeElement?.tagName === 'INPUT') return
+  project = null
+  go('inbox')
+}
 $('#add').onclick = create
 $('#find').append(icon('find'))
 $('#settings').append(icon('settings'))
@@ -183,5 +193,5 @@ $('#find').onclick = () => {
   else { query.value = ''; reset() }
 }
 query.oninput = reset
-wide.onchange = render
+wide.onchange = () => render(true)
 window.onpopstate = reset

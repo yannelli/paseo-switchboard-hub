@@ -1,10 +1,13 @@
 import {dispatchBox, fingerprint} from '/device.js?dispatch=1'
 import {api, signIn, notifications} from './auth.js'
+import {watch} from './watch.js'
 import {clear, inbox, update} from './board.js'
 import {$, button, el, modal, notice} from './ui.js'
 
 let registration, install, device, state, box, pending
-let polling = false
+let stopWatch, approvalTimer, receiptTimer, offlineTimer
+let syncing = false
+let again = false
 const sign = $('#sign')
 const gate = $('#gate')
 const main = $('main')
@@ -18,7 +21,7 @@ if ('serviceWorker' in navigator) {
     registration = worker
   }).catch(() => notice('Could not install Dispatch. Reload to retry.'))
   navigator.serviceWorker.addEventListener('message', event => {
-    if (event.data === 'inbox') { inbox(); void poll() }
+    if (event.data === 'inbox' && device) { inbox(); void refresh() }
   })
 }
 window.addEventListener('beforeinstallprompt', event => {
@@ -33,7 +36,14 @@ async function installApp() {
 }
 $('#install').onclick = installApp
 
+function disconnect() {
+  stopWatch?.()
+  stopWatch = null
+  clearTimeout(approvalTimer)
+}
+
 function reset() {
+  clearTimeout(receiptTimer)
   state = box = pending = null
   main.hidden = true
   main.inert = false
@@ -42,6 +52,9 @@ function reset() {
 }
 
 function locked(message, replace = false) {
+  disconnect()
+  clearTimeout(offlineTimer)
+  offlineTimer = null
   reset()
   device = null
   pair.hidden = true
@@ -64,7 +77,7 @@ async function enter(replace) {
     device = await signIn(replace)
     sign.hidden = replacement.hidden = true
     $('#prompt').textContent = 'Checking phone access…'
-    await poll()
+    await refresh()
   } catch (error) {
     locked(error.status === 409 ? 'Approve this Dispatch browser on the hub, then retry.' :
       error.status === 401 ? 'Device no longer paired. Pair again and authorize its new fingerprint.' :
@@ -91,22 +104,32 @@ function approval(next) {
   if (next.candidate) {
     pair.append(button('Connect to ' + next.name, async event => {
       event.currentTarget.disabled = true
-      try { await api('approve', {host: next.candidate}); await poll() }
+      try { await api('approve', {host: next.candidate}); await refresh() }
       catch { locked('Host unavailable. Sign in again.') }
     }, 'primary'))
   } else pair.append(el('p', next.waiting ? 'Waiting for hub approval…' : 'Waiting for an authorized host…'))
   pair.append(button('Lock', lock))
 }
 
-async function poll() {
-  if (!device || polling || document.hidden) return
-  polling = true
+function ended(revoked) {
+  locked(revoked ? 'Phone access revoked.' : 'Session ended. Sign in again.', revoked)
+}
+
+async function refresh() {
+  if (!device || document.hidden) return
+  if (syncing) { again = true; return }
+  syncing = true
   const current = device
   try {
     const next = await api('sync', {host: state?.host, version: state?.version})
     if (device !== current) return
     if (await fingerprint(current.key) !== next.fingerprint) throw new Error('Identity changed')
     if (device !== current) return
+    clearTimeout(approvalTimer)
+    clearTimeout(offlineTimer)
+    if (offlineTimer) notice()
+    offlineTimer = null
+    if (!document.hidden) stopWatch ??= watch(refresh, ended)
     if (!next.host) return approval(next)
     if (next.board) {
       const channel = await dispatchBox(current.privateKey, next.key, next.version)
@@ -121,7 +144,7 @@ async function poll() {
       box = channel
       gate.hidden = true
       main.hidden = false
-      if ($('dialog').open) $('dialog').close()
+      clearTimeout(receiptTimer)
       notice()
       update(board, submit, applied)
       if (conflict) notice('Change not confirmed. Check the latest item before retrying.')
@@ -134,14 +157,24 @@ async function poll() {
     delete next.board
     state = next
   } catch (error) {
+    if (device !== current) return
     if (error.status === 409 && !state) {
+      clearTimeout(approvalTimer)
+      approvalTimer = setTimeout(refresh, 4000)
       const pin = await fingerprint(current.key)
       if (device === current) approval({waiting: true, fingerprint: pin})
       return
     }
-    if (device === current) locked(error.status === 401 ? 'Phone access revoked.' :
-      'Sync stopped. Check hub access and sign in again.', error.status === 401)
-  } finally { polling = false }
+    if (error instanceof TypeError || error.name === 'TimeoutError') {
+      notice('Reconnecting…')
+      offlineTimer ??= setTimeout(() => locked('Connection lost. Sign in again.'), 12000)
+      disconnect()
+      approvalTimer = setTimeout(refresh, 4000)
+    } else ended(error.status === 401)
+  } finally {
+    syncing = false
+    if (again) { again = false; void refresh() }
+  }
 }
 
 async function submit(change) {
@@ -150,6 +183,7 @@ async function submit(change) {
   const {host, version} = state
   const request = {id: crypto.randomUUID(), expires: Date.now() + 12000, version, change}
   pending = request
+  receiptTimer = setTimeout(refresh, 18100)
   $('dialog').close()
   main.inert = true
   notice('Saving…')
@@ -157,14 +191,14 @@ async function submit(change) {
     const edit = await box.seal('edit', request)
     if (device !== current || pending !== request) return
     await api('sync', {host, version, edit})
-    void poll()
   } catch (error) {
-    if (device !== current) return
+    if (device !== current || pending !== request) return
+    clearTimeout(receiptTimer)
     if (error.status !== 409) return locked('Save unconfirmed. Sign in and check the item.')
     pending = null
     main.inert = false
     notice('Board changed. Review before retrying.')
-    await poll()
+    await refresh()
   }
 }
 
@@ -172,12 +206,12 @@ $('#settings').onclick = () => {
   modal('Settings', el('strong', state.name), el('small', 'Phone fingerprint'), el('code', state.fingerprint),
     button(state.subscribed ? 'Disable notifications' : 'Enable notifications', async () => {
       $('dialog').close()
-      try { await notifications(registration, state); await poll() }
+      try { await notifications(registration, state); await refresh() }
       catch { notice('Check notification permission and Home Screen installation.') }
     }), ...(install ? [button('Install Dispatch', installApp)] : []), button('Lock', lock))
 }
-setInterval(poll, 2000)
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) void poll()
+  if (document.hidden) disconnect()
+  else void refresh()
 })
 window.addEventListener('pagehide', () => locked('Unlock your project inbox.'))

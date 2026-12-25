@@ -8,6 +8,25 @@ import (
 	"strings"
 )
 
+func (h *Hub) dispatchIdentity(tx *sql.Tx, r *http.Request, unlock bool) (*device, error) {
+	token, err := r.Cookie("dispatch-device")
+	if err != nil {
+		return nil, unauthorized
+	}
+	var session string
+	if cookie, err := r.Cookie("dispatch-session"); err == nil {
+		session = cookie.Value
+	}
+	d, err := h.identity(tx, token.Value, session, unlock)
+	if err != nil {
+		return nil, err
+	}
+	if !d.Dispatch || !d.Master || d.Kind != "browser" {
+		return nil, denied
+	}
+	return d, nil
+}
+
 // Dispatch browsers have no Switchboard project permissions, even in Allow all.
 // Keep credentials out of JS and require a same-origin POST for every cookie use.
 func (h *Hub) dispatchAPI(w http.ResponseWriter, r *http.Request) {
@@ -50,12 +69,6 @@ func (h *Hub) dispatchAPI(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != h.config.URL || r.Header.Get("Content-Type") != "application/json" {
 			return denied
 		}
-		token, _ := r.Cookie("dispatch-device")
-		session, _ := r.Cookie("dispatch-session")
-		var unlock string
-		if session != nil {
-			unlock = session.Value
-		}
 		if op == "pair" {
 			var v struct{ Key, Proof string }
 			if decode(r, &v) != nil || v.Proof == "" {
@@ -71,15 +84,9 @@ func (h *Hub) dispatchAPI(w http.ResponseWriter, r *http.Request) {
 			result = map[string]string{"id": keys["id"]}
 			return nil
 		}
-		if token == nil {
-			return unauthorized
-		}
-		d, err := h.identity(tx, token.Value, unlock, op == "unlock")
+		d, err := h.dispatchIdentity(tx, r, op == "unlock")
 		if err != nil {
 			return err
-		}
-		if !d.Dispatch || !d.Master || d.Kind != "browser" {
-			return denied
 		}
 		switch op {
 		case "unlock":
@@ -131,6 +138,7 @@ func (h *Hub) dispatchAPI(w http.ResponseWriter, r *http.Request) {
 		default:
 			return invalid
 		}
+		h.signal(d.ID)
 		return d.save(tx)
 	})
 	w.Header().Set("Content-Type", "application/json")

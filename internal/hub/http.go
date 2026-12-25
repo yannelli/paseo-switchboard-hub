@@ -20,6 +20,7 @@ func (h *Hub) Handler(assets fs.FS) http.Handler {
 	mux.HandleFunc("POST /api/{op}", h.api)
 	mux.HandleFunc("POST /api/dispatch", h.dispatchAPI)
 	mux.HandleFunc("POST /dispatch/api/{op}", h.dispatchAPI)
+	mux.HandleFunc("GET /dispatch/api/watch", h.watchDispatch)
 	mux.HandleFunc("GET /api/watch", h.watch)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		if err := h.db.PingContext(r.Context()); err != nil {
@@ -226,6 +227,17 @@ func (h *Hub) verifyWatch(token, session string) (string, error) {
 	return id, err
 }
 
+func (h *Hub) listen(id string) (<-chan bool, func()) {
+	h.mu.Lock()
+	ch := make(chan bool, 1)
+	if h.watchers[id] == nil {
+		h.watchers[id] = map[chan bool]bool{}
+	}
+	h.watchers[id][ch] = true
+	h.mu.Unlock()
+	return ch, func() { h.mu.Lock(); delete(h.watchers[id], ch); h.mu.Unlock() }
+}
+
 // Sockets carry a refresh hint only. The normal inbox authorization runs on every fetch.
 func (h *Hub) watch(w http.ResponseWriter, r *http.Request) {
 	c, err := websocket.Accept(w, r, nil)
@@ -245,14 +257,8 @@ func (h *Hub) watch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	h.mu.Lock()
-	ch := make(chan bool, 1)
-	if h.watchers[id] == nil {
-		h.watchers[id] = map[chan bool]bool{}
-	}
-	h.watchers[id][ch] = true
-	h.mu.Unlock()
-	defer func() { h.mu.Lock(); delete(h.watchers[id], ch); h.mu.Unlock() }()
+	ch, stop := h.listen(id)
+	defer stop()
 	closed := c.CloseRead(r.Context())
 	tick := time.NewTicker(25 * time.Second)
 	defer tick.Stop()

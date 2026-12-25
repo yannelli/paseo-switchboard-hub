@@ -24,6 +24,7 @@ func (h *Hub) expireDispatch() {
 	for id, route := range h.dispatch {
 		if route.until <= now() {
 			delete(h.dispatch, id)
+			h.signal(route.phone)
 		}
 	}
 }
@@ -39,6 +40,20 @@ func sealed(data string) bool {
 
 func (h *Hub) dispatchHost(tx *sql.Tx, host *device, v dispatchUpload) (any, string, error) {
 	h.expireDispatch()
+	before := h.dispatch[host.ID]
+	var version string
+	if before != nil {
+		version = before.version
+	}
+	defer func() {
+		after := h.dispatch[host.ID]
+		if before != nil && before != after {
+			h.signal(before.phone)
+		}
+		if after != nil && (before != after || version != after.version) {
+			h.signal(after.phone)
+		}
+	}()
 	if v.Fingerprint == "" {
 		delete(h.dispatch, host.ID)
 		return nil, "", nil
@@ -91,7 +106,7 @@ func (h *Hub) dispatchHost(tx *sql.Tx, host *device, v dispatchUpload) (any, str
 	return out, notify, nil
 }
 
-func (h *Hub) dispatchBrowser(tx *sql.Tx, phone *device, v dispatchRead) (any, error) {
+func (h *Hub) dispatchBrowser(tx *sql.Tx, phone *device, v dispatchRead) (map[string]any, error) {
 	h.expireDispatch()
 	out := map[string]any{"vapid": h.public, "subscribed": phone.Subscription != nil, "fingerprint": digest(phone.Key)}
 	for id, route := range h.dispatch {

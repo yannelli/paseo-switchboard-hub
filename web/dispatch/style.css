@@ -85,7 +85,7 @@ article,#list {overflow:auto; min-width:0; overscroll-behavior:contain; scrollba
 article {grid-area:1/2/3/3; border:1px solid var(--line); background:var(--paper); border-radius:16px; padding:0 clamp(32px,4vw,48px) 36px}
 .bar {min-height:56px; border-bottom:1px solid var(--line); font-size:14px}
 article h2 {font-size:32px; margin:26px 0 8px}
-article>p,article>input,.question,.actions,article h3 {margin-top:24px}
+article>div>p,article>input,.question,.actions,article h3 {margin-top:24px}
 .question {padding:16px; background:var(--canvas); border-radius:12px}
 .question p {margin-top:8px; font-size:18px}
 .actions {flex-wrap:wrap; border-block:1px solid var(--line); padding:20px 0; gap:8px}
