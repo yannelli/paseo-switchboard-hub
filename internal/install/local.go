@@ -177,6 +177,16 @@ func (w *wizard) plugin(upgrade bool) error {
 		return err
 	}
 	if upgrade {
+		if enrolled, e := exists(filepath.Join(tools, "plugin-updates.json")); e != nil {
+			return e
+		} else if enrolled {
+			return errors.New("disable plugin updates with setup option 12 before a manual upgrade")
+		}
+		if active, e := exists(filepath.Join(tools, "update-active")); e != nil {
+			return e
+		} else if active {
+			return interrupted
+		}
 		if err = w.upgradePlugin(src, dst); err != nil {
 			return err
 		}

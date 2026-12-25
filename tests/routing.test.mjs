@@ -49,6 +49,7 @@ test('Allow all, admin pairing, project overrides and persistent strict mode',as
  assert.ok(state.admin && state.allowAll);
  assert.equal(state.endpointStatus,true);
  assert.equal(state.endpointReadOnly,true);
+ assert.equal(state.updates,true);
  assert.deepEqual(state.self.projects,{general:'full'});
  const invite=await manage('pair');
  assert.ok(invite.qr.startsWith('iVBOR'));
@@ -61,6 +62,7 @@ test('Allow all, admin pairing, project overrides and persistent strict mode',as
  await manage('admin',{id:other.id,value:'off'});
  await assert.rejects(west.manage({action:'view'}),{status:403});
  const phone=connect(await pair(url,(await manage('pair')).message,'phone','browser'));
+ assert.equal((await phone.state()).updates,false);
  const message={project:'general',source:'owner',target:'owner',kind:'ask',to:other.id,body:{title:'Ready?',text:'Check'}};
  await phone.send(message);
  assert.deepEqual((await west.inbox())[0].body,message.body);

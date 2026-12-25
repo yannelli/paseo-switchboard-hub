@@ -86,6 +86,11 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 		if _, err := tx.Exec("UPDATE policy SET revision=revision+1"); err != nil {
 			return err
 		}
+		if c.Action == "lock" || c.Action == "pause" || c.Action == "revoke" || c.Action == "admin" && c.Value == "off" {
+			if err := interruptUpdates(tx, c.ID, c.Action == "lock"); err != nil {
+				return err
+			}
+		}
 		switch c.Action {
 		case "backup":
 			return audit(tx, actor+"Backup requested")

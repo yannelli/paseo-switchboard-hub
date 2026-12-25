@@ -166,7 +166,7 @@ func Open(dir string, c console.Config) (*Hub, error) {
 	return h, nil
 }
 func (h *Hub) init() error {
-	if _, err := h.db.Exec(schema + masterSchema); err != nil {
+	if _, err := h.db.Exec(schema + masterSchema + updateSchema); err != nil {
 		return err
 	}
 	if _, err := h.db.Exec(trimAudit, auditLimit); err != nil {

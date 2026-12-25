@@ -98,6 +98,8 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 			actor = d.Name
 			save := d.seenDue
 			switch op {
+			case "update-version", "update-poll":
+				out, err = nodeUpdate(tx, d, op, r)
 			case "state":
 				var q struct{ Projects []string }
 				if r.ContentLength != 0 && decode(r, &q) != nil {

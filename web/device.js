@@ -93,6 +93,7 @@ export function connect(credentials, initialSession = '') {
     for (const reconnect of refresh) reconnect();
   }
   return {
+    reportVersion: info => api('update-version', info),
     state, manage: command => api('manage', command), publish: profile => api('publish', profile),
     enroll: () => passkey(true), unlock: () => passkey(false),
     async unlockMaster(proof) {
