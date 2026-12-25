@@ -111,7 +111,7 @@ func visible(d, self *device) Peer {
 		}
 		p.Projects[id] = perm
 		if d.Kind == "browser" {
-			p.Endpoints = append(p.Endpoints, Endpoint{id, "owner", "Owner", []string{"message", "ask", "reply"}})
+			p.Endpoints = append(p.Endpoints, Endpoint{Project: id, Address: "owner", Title: "Owner", Capabilities: []string{"message", "ask", "reply"}})
 		}
 	}
 	if d.Kind == "host" {
@@ -160,7 +160,7 @@ func (h *Hub) state(tx *sql.Tx, self *device) (any, error) {
 			return nil, err
 		}
 	}
-	return map[string]any{"masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
+	return map[string]any{"endpointStatus": true, "masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
 }
 func publish(d *device, p Profile) error {
 	if d.Kind != "host" {
@@ -181,6 +181,9 @@ func publish(d *device, p Profile) error {
 			return denied
 		}
 		if found[k] || !slug.MatchString(e.Address) || len(e.Title) > 180 || len(e.Capabilities) > 32 {
+			return invalid
+		}
+		if e.Status != "" && (e.Address == "owner" || e.Status != "running" && e.Status != "idle") {
 			return invalid
 		}
 		for _, cap := range e.Capabilities {

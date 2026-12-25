@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"database/sql"
 	"github.com/yannelli/paseo-switchboard-hub/internal/console"
 	"testing"
 	"time"
@@ -47,6 +48,42 @@ func TestPush(t *testing.T) {
 			t.Error(morning, err)
 		}
 	}
+}
+
+func TestEndpointStatusExpires(t *testing.T) {
+	h := openLogHub(t, t.TempDir())
+	addLogDevice(t, h)
+	const profile = `{"endpoints":[{"address":"build","project":"general","status":"running"}]}`
+	check := func(online bool, status string) {
+		t.Helper()
+		if err := h.transaction(func(tx *sql.Tx) error {
+			d, err := get(tx, "desk")
+			if err != nil {
+				return err
+			}
+			if d.Online != online || len(d.Endpoints) != 1 || d.Endpoints[0].Address != "build" || d.Endpoints[0].Status != status {
+				t.Fatalf("online %v endpoints %+v", d.Online, d.Endpoints)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	postLogRequest(t, h, "publish", profile, 200)
+	check(true, "running")
+	baseline := changes(t, h)
+	postLogRequest(t, h, "publish", profile, 200)
+	if changes(t, h) != baseline {
+		t.Fatal("unchanged activity caused a write")
+	}
+	if _, err := h.db.Exec(`UPDATE devices SET data=json_set(data,'$.seen',?)`, now()-66000); err != nil {
+		t.Fatal(err)
+	}
+	check(false, "")
+	postLogRequest(t, h, "state", "", 200)
+	check(true, "")
+	postLogRequest(t, h, "publish", profile, 200)
+	check(true, "running")
 }
 
 func TestEndpointPermissions(t *testing.T) {

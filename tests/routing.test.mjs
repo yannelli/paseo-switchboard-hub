@@ -47,6 +47,7 @@ test('Allow all, admin pairing, project overrides and persistent strict mode',as
  const manage=async(action,fields={})=>desk.manage({action,revision:(await view()).Revision,...fields});
  const state=await desk.state();
  assert.ok(state.admin && state.allowAll);
+ assert.equal(state.endpointStatus,true);
  assert.deepEqual(state.self.projects,{general:'full'});
  const invite=await manage('pair');
  assert.ok(invite.qr.startsWith('iVBOR'));
@@ -62,10 +63,21 @@ test('Allow all, admin pairing, project overrides and persistent strict mode',as
  const message={project:'general',source:'owner',target:'owner',kind:'ask',to:other.id,body:{title:'Ready?',text:'Check'}};
  await phone.send(message);
  assert.deepEqual((await west.inbox())[0].body,message.body);
- await west.publish({description:'',tags:[],platform:'',endpoints:[{project:'lab',address:'build',title:'Build',capabilities:[]}]});
+ const publish=endpoint=>west.publish({description:'',tags:[],platform:'',endpoints:[endpoint]});
+ const build={project:'lab',address:'build',title:'Build',capabilities:[]};
+ const roster=async()=> (await phone.state()).peers.find(p=>p.id===other.id).endpoints;
+ await publish(build);
+ assert.deepEqual(await roster(),[build]);
+ for(const status of ['running','idle']){
+  await publish({...build,status});
+  assert.deepEqual(await roster(),[{...build,status}]);
+ }
+ await assert.rejects(publish({...build,status:'busy'}),{status:400});
+ await assert.rejects(publish({...build,address:'owner',status:'running'}),{status:400});
  assert.equal((await phone.state()).self.projects.lab,'full');
  await manage('grant',{id:other.id,project:'lab',value:'off'});
  assert.equal((await west.state()).self.projects.lab,undefined);
+ assert.deepEqual(await roster(),[]);
  await assert.rejects(phone.send({...message,project:'lab'}));
  await manage('strict',{value:'on'});
  await stop();

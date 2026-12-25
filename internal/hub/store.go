@@ -60,6 +60,7 @@ type Endpoint struct {
 	Address      string   `json:"address"`
 	Title        string   `json:"title"`
 	Capabilities []string `json:"capabilities"`
+	Status       string   `json:"status,omitempty"`
 }
 type Profile struct {
 	Description string     `json:"description"`
@@ -237,6 +238,12 @@ func get(tx *sql.Tx, id string) (*device, error) {
 	}
 	d.allowAll = !strict
 	d.Online = d.Status == "active" && now()-d.Seen < 65000
+	// Keep addresses for queued mail. Reconnecting must not revive old activity.
+	if !d.Online {
+		for i := range d.Endpoints {
+			d.Endpoints[i].Status = ""
+		}
+	}
 	return &d, nil
 }
 func (d *device) save(tx *sql.Tx) error {
