@@ -97,6 +97,8 @@ SH
   check_launch install 0 pwsh -NoProfile -File "$kit/setup.ps1"
   check_launch repair 0 pwsh -NoProfile -File "$kit/setup.ps1" -Mode repair
   check_launch upgrade 0 sh install.sh upgrade
+  # Bash 3.2 as sh: the script pipe is exhausted but $- lacks s.
+  check_launch install 0 script -eqc 'sh -c "$(cat install.sh)" /bin/sh </dev/null' /dev/null
   check_launch upgrade 0 shell_setup upgrade
   check_launch repair 0 powershell_setup repair
   export FIXTURE_EXIT=37

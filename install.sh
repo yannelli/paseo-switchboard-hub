@@ -43,9 +43,9 @@ main() {
   SWITCHBOARD_DOWNLOAD_SHA256="$expected" sh "$tmp/switchboard/setup.sh" "$mode"
 }
 
-# Only curl | sh consumes stdin. A file can receive answers on stdin.
-case $- in
-  *s*)
+# macOS Bash 3.2 omits s from $- for plain curl | sh. File installs keep stdin.
+case "${0##*/}:$-" in
+  sh:*|bash:*|*:*s*)
     ( : </dev/tty ) 2>/dev/null || fail "Open an interactive terminal first."
     main "$@" </dev/tty
     ;;
