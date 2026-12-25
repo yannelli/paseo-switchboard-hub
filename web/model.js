@@ -9,7 +9,7 @@ const route = (state, event) => JSON.stringify([peerId(state, event), event.proj
 // Titles, capabilities and display order do not change which packets can be read.
 export function accessKey({self, peers}) {
   return JSON.stringify([self.projects, peers.map(peer => [
-    peer.id, peer.projects, peer.endpoints.map(e => [e.project,e.address]).sort()
+    peer.id, peer.projects, peer.endpoints.map(e => [e.project,e.address,!!e.readOnly]).sort()
   ]).sort()])
 }
 
@@ -40,8 +40,10 @@ export function merge(state, history, batch) {
     const outbound = event.from === state.self.id
     const alias = outbound ? event.target : event.source
     if ((outbound ? state.self : peer).projects[event.project] !== 'full') continue
-    if (alias !== 'owner' && !peer.endpoints.some(endpoint =>
-      endpoint.project === event.project && endpoint.address === alias)) continue
+    const endpoint = peer.endpoints.find(e => e.project === event.project && e.address === alias)
+    if (alias !== 'owner' && !endpoint) continue
+    // Read endpoints can receive mail but cannot originate packets or accept controls.
+    if (endpoint?.readOnly && (!outbound || event.kind === 'action')) continue
     if (event.kind === 'invalid' || (event.kind === 'observe' && !visibleObservation(state.self, peers, peer, event))) continue
     if (isMarker(event) && peer.kind !== 'browser') continue
     if (isSnapshot(event) && (peer.kind !== 'host' || event.from !== peer.id || event.source !== 'owner' ||

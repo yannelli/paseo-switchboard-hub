@@ -233,7 +233,7 @@ export function workspace(app) {
     groups = observing() ? agentThreads(app.cache) : inbox
     connectivity.replaceChildren()
     if (app.offline) connectivity.append(el('span','',`Offline · Last synced ${stamp(synced)}`),button('Retry',app.refresh,'quiet'))
-    bar.update(view)
+    bar.update(view, view === 'Hosts' ? '' : project)
     main.classList.toggle('observing',observing())
     search.ariaLabel = observing() ? 'Search agent threads' : 'Search inbox'
     projects.hidden = view === 'Hosts'
@@ -271,7 +271,7 @@ export function workspace(app) {
       if (event.key === 'Escape') event.target === search ? closeSearch() : event.target.blur()
       return
     }
-    if (event.key === 'c' && !observing()) return add()
+    if (event.key === 'c' && !observing()) return bar.compose.click()
     if (view === 'Agents' && event.key === '/') {
       event.preventDefault()
       return openSearch()

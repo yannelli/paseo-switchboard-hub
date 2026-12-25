@@ -1,5 +1,6 @@
 import {button, el, logo, main, tool} from './ui.js'
 import {settings} from './settings.js'
+import {writable} from './model.js'
 
 export function navigation(app, searchBox, openSearch, add, navigate, back) {
   let preferences, active
@@ -33,8 +34,11 @@ export function navigation(app, searchBox, openSearch, add, navigate, back) {
     preferences = null
     gear.focus({preventScroll:true})
   }
-  function update(view) {
+  function update(view, project) {
     active = view
+    const {state} = app.cache
+    compose.disabled = app.offline || !state.peers.some(peer => peer.kind === 'host' &&
+      Object.keys(peer.projects).some(name => (!project || project === name) && writable(state,name)))
     if (preferences) {
       const scroll = preferences.scrollTop
       preferences.update()
@@ -44,5 +48,5 @@ export function navigation(app, searchBox, openSearch, add, navigate, back) {
     toggle.hidden = searchBox.hidden = view !== 'Inbox' && view !== 'Threads'
     compose.hidden = view !== 'Inbox'
   }
-  return {header, count, update, showSettings, hideSettings, get inSettings() { return Boolean(preferences) }}
+  return {header, count, compose, update, showSettings, hideSettings, get inSettings() { return Boolean(preferences) }}
 }
