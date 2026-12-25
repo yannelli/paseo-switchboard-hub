@@ -64,6 +64,37 @@ After upgrading, open **Switchboard → Network → Manage hub** on the oldest a
 
 **Upgrading from 0.2.x turns on Allow all once.** Previously limited devices get full project access. Current pairing requests connect automatically. Pairings, notes, messages, blocks, pauses and revocations stay in place. The hub saves your next access choice across restarts and updates. Strict mode restores the earlier explicit grants. Update both the hub and plugins for automatic routes and tools.
 
+## Node updates
+
+**First upgrade is manual.** Verify the complete kit against the official GitHub release asset digest before opening it. Back up the hub and upgrade it first. Upgrade the administrator's plugin and then each participating host's plugin with that kit. Old hosts can still exchange messages. They cannot update themselves or enroll remotely.
+
+Only a paired administrator host can schedule updates in **Network → Manage hub → Updates**. The queue updates the Switchboard plugin only. Hub binaries, the updater itself, Docker, Proxmox, macOS, Windows, root, required plugins and non-wizard registrations require local maintenance. Use the verified kit or the original installation method. Do not change platform security settings, grant sudo, remove quarantine or disable required-plugin protection.
+
+### Enroll a Linux host
+
+1. As the original non-root owner, use the same local `PASEO_HOME` as setup with `PASEO_HOST` unset. Check that `paseo plugin ls paseo-switchboard --json` shows the running enabled directory plugin at `~/.switchboard-tools/paseo-switchboard`. The tools folder, wizard receipt and plugin data must be owner-private. Resume the pairing if paused.
+2. Use the verified kit's `dist/linux-arm64/switchboard` or `dist/linux-amd64/switchboard` for the host CPU. On a plugin-only host keep that binary in a permanent owner-only directory on PATH. No local hub is required.
+3. Run `switchboard updates enroll`. Verify the displayed hub origin and type `ALLOW` only if its administrators may install stable releases unattended. Consent is bound to this pairing. It is separate from Allow all, project grants and agent tools.
+4. Run `switchboard updates run` under that account. Keep it running in the foreground or under the owner's existing user supervisor with the same home and trusted PATH. It polls every 15 seconds. Do not run a manual installer concurrently. No service or privileges are installed.
+5. To opt out run `switchboard updates disable`. It removes consent locally before notifying the hub. If offline the hub may still show an offline enrollment. Stop the supervisor too. Disable before changing pairings and enroll afresh afterward.
+
+### Schedule and recover
+
+Use **Check all** or select hosts and **Check selected**. Confirm **Update selected** or **Update all** for up to 256 enrolled hosts. The first ready host is the canary. A single queue persists across restarts for 24 hours. Each claim lasts at most ten minutes. An offline host can rejoin before expiry. No other installation starts until the active host reports success or no change. A failure, timeout or changed release digest stops the remaining jobs. **Stop queued jobs** does not interrupt the current swap. If the administrator plugin reloads, reopen Updates. Review the latest queue and the audit log before retrying.
+
+The local updater fetches GitHub's latest stable release metadata over authenticated HTTPS, checks the repository, tag, asset URL, size and GitHub SHA-256 digest, then validates the ZIP and package identity. It rejects downgrades. Trust is in GitHub TLS and repository release permissions, not a separate publisher signature. A blocked request or API rate limit fails closed. No GitHub token is needed. The hub cannot send an installer, version selector or command.
+
+The original plugin tree moves to `~/.switchboard-tools/update-active/previous` before replacement. Health requires a running local registration and a new authenticated plugin startup reporting the expected version. Failed activation restores and reloads the original. Finished snapshots are under `~/.switchboard-tools/plugin-upgrade-*/snapshot/`. Pairing and message data stay outside these directories.
+
+After interruption stop the updater, inspect `update-active` and the local updater log, then run `switchboard updates recover` as the owner. This restores the previous tree if present and reloads it. If registration or the receipt is missing use the verified kit's local **Repair** instead. For a lost final acknowledgment check the running version before retrying. Restart the updater and start a new queue only after confirming health. Never restore a hub database to roll back a plugin.
+
+### Release checklist
+
+1. Integrate both repositories. Set the plugin package and lockfile version and hub `Version`. Keep `web/device.js` identical to the plugin's `server/device.js`. Run the checks below and the plugin typecheck and tests.
+2. Build all targets with `scripts/build.sh` and run `scripts/package.sh NEW_OUTPUT PLUGIN_CHECKOUT`. Publish the verified setup kit and sums on **yannelli/paseo-switchboard-hub**. Publish that exact `paseo-switchboard.zip` on **yannelli/paseo-switchboard** as a public stable latest release tagged `vMAJOR.MINOR.PATCH` matching its package version. Keep the ZIP's top-level `paseo-switchboard/` directory. Never replace a published build in place.
+3. Verify `https://api.github.com/repos/yannelli/paseo-switchboard/releases/latest` reports the intended tag, non-draft, non-prerelease, one uploaded ZIP of that name and a `sha256:` digest matching the local ZIP. Do not begin rollout if any check fails.
+4. Upgrade the hub and bootstrap hosts manually as above. Enrollment is the local owner's action, not part of deployment. On an authorized test host check the reported version and latest release before scheduling any production rollout.
+
 ## Start the hub
 
 Use a machine that stays on. Pick the archive for **that machine**, not necessarily the computer you use to read the inbox. Apple Silicon uses macOS arm64. Intel Macs use macOS amd64. Windows and Linux x64 use amd64. Extract the archive first.
