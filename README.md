@@ -38,6 +38,8 @@ The wizard creates missing directories and asks before replacing an existing ins
 2. **Switchboard plugin for Paseo**: Run on the computer running the daemon. Review the plugin before typing `TRUST`. It runs with the daemon's OS permissions.
 3. **Both**: Install the hub and plugin on this computer. The native hub starts in the background. For containers, the plugin runs on the computer running the wizard, not inside the container.
 
+Plugin installs, upgrades (**6**) and repairs use the latest stable plugin release from GitHub after the same checks as the updater: official repository, uploaded ZIP and matching SHA-256. The kit's copy is used only when it is newer or GitHub is unreachable. Upgrades never install an older version.
+
 For the plugin, confirm the hub URL, pick a unique host name and enter the eight-digit admin code printed by the hub. For later hosts, get a pairing code in **Network → Manage hub → Pair device**. Press Enter at the code prompt to pair later. The URL must already work from the daemon. For a tunnel or proxy, finish its setup first.
 
 **Listen address** controls where the hub accepts connections. Keep `127.0.0.1:8787` for this machine or a local proxy. Enter `0.0.0.0` (default port 8787) or `0.0.0.0:9900` to listen on every IPv4 interface. Restrict that port to trusted clients or your proxy. **Hub URL** is what clients open. Use `http://localhost:9900` locally or an HTTPS hostname for other devices. Never enter `0.0.0.0` as the URL.
@@ -100,12 +102,15 @@ The original plugin tree moves to `~/.switchboard-tools/update-active/previous` 
 
 After interruption stop the updater, inspect `update-active` and the local updater log, then run `switchboard updates recover` as the owner. This restores the previous tree if present and reloads it. If registration or the receipt is missing, preserve the entire interrupted work directory separately before using the verified kit's local **Repair**. Do not discard the previous installation. For a lost final acknowledgment check the running version before retrying. Restart the updater and start a new queue only after confirming health. Never restore a hub database to roll back a plugin.
 
-### Release checklist
+### Releases
 
-1. Use one stable version for both plugins’ `package.json` and lockfiles, Switchboard’s `server/version.ts` and the hub `Version`. Keep `web/device.js` identical to the plugin's `server/device.js`. Run the checks below and both plugin typechecks and test suites.
-2. Build all targets with `scripts/build.sh` and run `scripts/package.sh NEW_OUTPUT PLUGIN_CHECKOUT DISPATCH_CHECKOUT`. Publish `upgrade-compose.py` as its own asset alongside `switchboard-setup.zip` and the sums on **yannelli/paseo-switchboard-hub**. Verify that the public latest stable hub tag matches the binary version with a v prefix and both GitHub asset digests match local SHA-256. Publish the hub before the plugin. Publish that exact `paseo-switchboard.zip` on **yannelli/paseo-switchboard** as a public stable latest release tagged `vMAJOR.MINOR.PATCH` matching its package version. Publish `paseo-dispatch.zip` on **yannelli/paseo-dispatch** with the matching tag. Keep each plugin ZIP’s top-level directory named after its plugin ID. Never replace a published build in place.
-3. Verify `https://api.github.com/repos/yannelli/paseo-switchboard/releases/latest` reports the intended tag, non-draft, non-prerelease, one uploaded ZIP of that name and a `sha256:` digest matching the local ZIP. Do not begin rollout if any check fails.
-4. Upgrade the hub and bootstrap hosts manually as above. Enrollment is the local owner's action, not part of deployment. On an authorized test host check the reported version and latest release before scheduling any production rollout.
+GitHub Actions publishes every release from a `vMAJOR.MINOR.PATCH` tag. Never replace a published build in place.
+
+1. **Hub and plugin:** from clean `main` checkouts run `scripts/release.sh X.Y.Z ../paseo-switchboard`. It checks that `web/device.js` matches the plugin's `server/device.js`, then tags the plugin and the hub. The hub workflow runs the tests, builds all six targets, packages the kit with the plugin and Dispatch at the same tag or their latest releases, publishes the release and checks every asset digest. The plugin workflow waits for that hub release, then publishes `paseo-switchboard.zip` and checks its digest.
+2. **Plugin only:** follow the plugin README. Setup kits and enrolled updaters install the latest plugin release, so no new hub kit is needed.
+3. **Dispatch:** publish `paseo-dispatch.zip` on **yannelli/paseo-dispatch** before the hub release that should bundle it. Keep each plugin ZIP’s top-level directory named after its plugin ID.
+4. A failed check stops the workflow before it publishes. Fix the cause, then delete and push the tag again.
+5. Upgrade the hub and bootstrap hosts manually as above. Enrollment is the local owner's action, not part of deployment. On an authorized test host check the reported version and latest release before scheduling any production rollout.
 
 ## Pair an external agent
 

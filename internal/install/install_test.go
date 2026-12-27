@@ -30,7 +30,7 @@ func testWizard(t *testing.T, answers ...string) *fixture {
 	root := filepath.Join(home, "kit with spaces")
 	binary := filepath.Join(root, "dist", "linux-"+runtime.GOARCH, "switchboard")
 	writeFile(t, binary, "test binary")
-	f := &fixture{wizard: &wizard{root: root, exe: binary}, home: home}
+	f := &fixture{wizard: &wizard{root: root, exe: binary, transport: offline{}}, home: home}
 	f.in = strings.NewReader(strings.Join(answers, "\n") + "\n")
 	f.out = &f.log
 	f.checkPort = func(string) error { return nil }

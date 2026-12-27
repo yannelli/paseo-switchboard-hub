@@ -1,0 +1,79 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+
+      - name: Check version
+        run: |
+          version=$(sed -n 's/^const Version = "\(.*\)"$/\1/p' internal/hub/store.go)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match hub Version $version." >&2
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test ./...
+      - run: node --test tests/routing.test.mjs
+
+      # A plugin tag with the hub's version belongs to the same release. Otherwise bundle the latest published plugin.
+      - name: Fetch plugin sources
+        run: |
+          for repo in paseo-switchboard paseo-dispatch; do
+            if gh api "repos/yannelli/$repo/git/ref/tags/$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              ref=$GITHUB_REF_NAME
+            else
+              ref=$(gh release view -R "yannelli/$repo" --json tagName --jq .tagName)
+            fi
+            echo "$repo $ref"
+            git -c advice.detachedHead=false clone -q --depth 1 --branch "$ref" "https://github.com/yannelli/$repo.git" "$RUNNER_TEMP/$repo"
+          done
+      - run: scripts/build.sh
+      - run: scripts/package.sh "$RUNNER_TEMP/release" "$RUNNER_TEMP/paseo-switchboard" "$RUNNER_TEMP/paseo-dispatch"
+
+      - name: Publish
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*.*.*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          git log --no-merges --format='- %s' "${previous:+$previous..}$GITHUB_REF_NAME" | grep -v '^- chore(release):' > "$RUNNER_TEMP/notes.md" || true
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "Switchboard Hub $GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/release/*
+
+      # Updaters and install.sh trust the latest stable hub release and its GitHub digests.
+      - name: Verify published release
+        run: |
+          for _ in $(seq 10); do
+            gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json"
+            ok=true
+            jq -e --arg tag "$GITHUB_REF_NAME" '.tag_name == $tag and .draft == false and .prerelease == false' "$RUNNER_TEMP/latest.json" >/dev/null || ok=false
+            while read -r sum name; do
+              jq -e --arg name "$name" --arg digest "sha256:$sum" \
+                '[.assets[] | select(.name == $name and .state == "uploaded" and .digest == $digest)] | length == 1' \
+                "$RUNNER_TEMP/latest.json" >/dev/null || ok=false
+            done < "$RUNNER_TEMP/release/SHA256SUMS"
+            if $ok; then exit 0; fi
+            sleep 6
+          done
+          echo "Latest hub release does not match the local build." >&2
+          exit 1
