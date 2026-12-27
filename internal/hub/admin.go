@@ -47,7 +47,7 @@ func (h *Hub) snapshot(tx *sql.Tx, s *console.Dashboard) error {
 		if d.Status == "pending" && now()-d.Created > 600000 {
 			continue
 		}
-		s.Devices = append(s.Devices, console.Device{ID: d.ID, Name: d.Name, Kind: d.Kind, Status: d.Status, Fingerprint: digest(d.Key), Notes: d.Notes, Description: d.Description, Platform: d.Platform, Projects: d.access(names), Overrides: d.Overrides, Admin: d.Admin, Blocked: d.Blocked, Online: d.Online, Push: d.Subscription != nil, Passkey: d.Master || d.Credential != nil, LastSeen: d.Seen})
+		s.Devices = append(s.Devices, console.Device{MCP: d.MCP, TokenManager: d.TokenManager, CanManageTokens: d.canManageTokens(), ID: d.ID, Name: d.Name, Kind: d.Kind, Status: d.Status, Fingerprint: digest(d.Key), Notes: d.Notes, Description: d.Description, Platform: d.Platform, Projects: d.access(names), Overrides: d.Overrides, Admin: d.Admin, Blocked: d.Blocked, Online: d.Online, Push: d.Subscription != nil, Passkey: d.Master || d.Credential != nil, LastSeen: d.Seen})
 	}
 	if e = tx.QueryRow("SELECT count(*) FILTER(WHERE delivered=0),count(*) FILTER(WHERE delivered=1),count(*) FILTER(WHERE delivered=0 AND expires<?) FROM events WHERE expires>?", now()+3600000, now()).Scan(&s.Pending, &s.Delivered, &s.Expiring); e != nil {
 		return e
@@ -92,6 +92,10 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 			}
 		}
 		switch c.Action {
+		case "agent-token":
+			var err error
+			out, err = issueAgentToken(tx, c.Value, actor)
+			return err
 		case "backup":
 			return audit(tx, actor+"Backup requested")
 		case "push-test":
@@ -181,6 +185,12 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 		}
 		detail := actor + c.Action + " " + d.Name
 		switch c.Action {
+		case "token-manager":
+			if c.Value != "on" && c.Value != "off" || c.Value == "on" && (!d.canManageTokens() || d.Status != "active") {
+				return invalid
+			}
+			d.TokenManager = c.Value == "on"
+			detail += " " + c.Value
 		case "admin":
 			if d.MCP || d.Kind != "host" || d.Status != "active" || c.Value != "on" && c.Value != "off" {
 				return invalid
@@ -209,6 +219,9 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 		case "rename":
 			if !namePattern.MatchString(c.Value) {
 				return invalid
+			}
+			if err := availableName(tx, c.Value, d.ID); err != nil {
+				return err
 			}
 			d.Name = strings.ToLower(c.Value)
 			detail += " to " + d.Name

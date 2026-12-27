@@ -10,15 +10,40 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"strings"
+
+	"github.com/yannelli/paseo-switchboard-hub/internal/console"
 )
 
-// A bearer carries the private key for exactly one external agent. Only its
-// digest and public key persist on the hub.
 func (h *Hub) NewAgentToken(name string) (string, error) {
+	return h.Do(console.Command{Action: "agent-token", Value: name})
+}
+
+func availableName(tx *sql.Tx, name, except string) error {
+	var taken bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM devices WHERE name=? AND id<>?)", strings.ToLower(name), except).Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		return &problem{422, "Device name already in use."}
+	}
+	return nil
+}
+
+// Only the bearer holds the private key. Store its digest and public key.
+func issueAgentToken(tx *sql.Tx, name, actor string) (string, error) {
+	if err := checkEnabled(tx); err != nil {
+		return "", err
+	}
 	if !namePattern.MatchString(name) {
-		return "", errors.New("use a unique agent name of up to 40 letters, digits or hyphens")
+		return "", invalid
+	}
+	if err := availableName(tx, name, ""); err != nil {
+		return "", err
+	}
+	var strict bool
+	if err := tx.QueryRow("SELECT strict FROM policy").Scan(&strict); err != nil {
+		return "", err
 	}
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
@@ -26,27 +51,18 @@ func (h *Hub) NewAgentToken(name string) (string, error) {
 	}
 	public := base64.StdEncoding.EncodeToString(key.PublicKey().Bytes())
 	token := "sb1_" + base64.RawURLEncoding.EncodeToString(key.Bytes())
-	err = h.transaction(func(tx *sql.Tx) error {
-		if err := checkEnabled(tx); err != nil {
-			return err
-		}
-		var strict bool
-		if err := tx.QueryRow("UPDATE policy SET revision=revision+1 RETURNING strict").Scan(&strict); err != nil {
-			return err
-		}
-		d := device{Peer: Peer{ID: hash(public), Name: strings.ToLower(name), Key: public, Kind: "host", Projects: map[string]string{}, Profile: Profile{Platform: "MCP", Tags: []string{}, Endpoints: []Endpoint{}}}, Status: "active", Created: now(), MCP: true}
-		if strict {
-			d.Status = "pending"
-		}
-		if _, err := tx.Exec("INSERT INTO devices VALUES(?,?,?,?)", d.ID, d.Name, hash(token), "{}"); err != nil {
-			return errors.New("cannot register agent, check the device name")
-		}
-		if err := d.save(tx); err != nil {
-			return err
-		}
-		return audit(tx, "MCP token created: "+d.Name+" "+digest(public))
-	})
-	if err != nil {
+	d := device{Peer: Peer{ID: hash(public), Name: strings.ToLower(name), Key: public, Kind: "host", Projects: map[string]string{},
+		Profile: Profile{Platform: "MCP", Tags: []string{}, Endpoints: []Endpoint{}}}, Status: "active", Created: now(), MCP: true}
+	if strict {
+		d.Status = "pending"
+	}
+	if _, err := tx.Exec("INSERT INTO devices VALUES(?,?,?,?)", d.ID, d.Name, hash(token), "{}"); err != nil {
+		return "", err
+	}
+	if err := d.save(tx); err != nil {
+		return "", err
+	}
+	if err := audit(tx, actor+"MCP token created: "+d.Name+" "+digest(public)); err != nil {
 		return "", err
 	}
 	return token, nil

@@ -100,7 +100,8 @@ type Peer struct {
 	Profile
 }
 type device struct {
-	MCP bool `json:",omitempty"`
+	MCP          bool `json:",omitempty"`
+	TokenManager bool `json:",omitempty"`
 	Peer
 	Status, Notes string
 	Admin         bool

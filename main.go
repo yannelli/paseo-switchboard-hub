@@ -78,6 +78,7 @@ func run() (resultErr error) {
   switchboard manage           Open the management console
   switchboard status           Print local device IDs and access
   switchboard agent-token NAME Create a Pi or MCP token
+  switchboard token-manager ID on|off  Manage tokens from a passkey browser
   switchboard pair             Create a five-minute pairing code
   switchboard pair-admin       Pair a trusted Paseo administrator
   switchboard master-code      Set up a synced browser passkey

@@ -6,6 +6,7 @@ func (d *device) revoke(tx *sql.Tx) error {
 	var err error
 	d.Status = "revoked"
 	d.Admin = false
+	d.TokenManager = false
 	d.Overrides = nil
 	d.Projects = map[string]string{}
 	d.Subscription = nil

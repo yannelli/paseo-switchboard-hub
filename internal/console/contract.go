@@ -23,6 +23,7 @@ type Device struct {
 	Blocked                                                           map[string]bool
 	ID, Name, Kind, Status, Fingerprint, Notes, Description, Platform string
 	Projects, Overrides                                               map[string]string
+	MCP, TokenManager, CanManageTokens                                bool
 	Online, Push, Passkey, Admin                                      bool
 	LastSeen                                                          int64
 }

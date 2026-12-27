@@ -15,17 +15,20 @@ type management struct {
 	Revision int64
 	Nodes    []string
 	token    string
+	session  string
 }
 
 // Lockdown stops traffic, not admin access. A restored copy, however, may
 // contain obsolete admin credentials and needs one local unlock first.
 func (m *management) authorize(h *Hub, tx *sql.Tx) (*device, error) {
-	d, err := h.identity(tx, m.token, "", false)
+	d, err := h.identity(tx, m.token, m.session, false)
 	if err != nil {
 		return nil, err
 	}
 	if !d.Admin || d.Kind != "host" {
-		return nil, denied
+		if err := m.authorizeTokens(tx, d); err != nil {
+			return nil, err
+		}
 	}
 	var revision int64
 	var recovery bool
@@ -35,7 +38,7 @@ func (m *management) authorize(h *Hub, tx *sql.Tx) (*device, error) {
 	if recovery {
 		return nil, lockdown
 	}
-	if m.Action != "view" && m.Revision != revision {
+	if m.Action != "view" && m.Action != "token-view" && m.Revision != revision {
 		return nil, &problem{409, "Hub settings changed."}
 	}
 	return d, nil
@@ -51,6 +54,7 @@ func (h *Hub) manage(r *http.Request) (any, error) {
 		return nil, unauthorized
 	}
 	m.token = token
+	m.session = r.Header.Get("X-Unlock")
 	if m.Action == "update-check" || m.Action == "update-install" || m.Action == "update-stop" {
 		return h.scheduleUpdate(&m)
 	}
@@ -58,11 +62,14 @@ func (h *Hub) manage(r *http.Request) (any, error) {
 		return nil, invalid
 	}
 	switch m.Action {
+	case "token-view":
+		return h.tokenView(&m)
 	case "view":
 		s := struct {
 			console.Dashboard
-			Updates map[string]updateView
-		}{Dashboard: console.Dashboard{Devices: []console.Device{}, Audit: []string{}}}
+			Updates     map[string]updateView
+			AgentTokens bool
+		}{AgentTokens: true, Dashboard: console.Dashboard{Devices: []console.Device{}, Audit: []string{}}}
 		err := h.transaction(func(tx *sql.Tx) error {
 			if _, err := m.authorize(h, tx); err != nil {
 				return err
@@ -75,10 +82,13 @@ func (h *Hub) manage(r *http.Request) (any, error) {
 			return err
 		})
 		return s, err
-	case "approve", "admin", "pair", "master-code", "master-remove", "strict", "lock", "unlock", "pause", "resume", "revoke", "rename", "notes", "allowlist", "grant", "block", "unblock", "backup", "push-test":
+	case "agent-token", "token-manager", "approve", "admin", "pair", "master-code", "master-remove", "strict", "lock", "unlock", "pause", "resume", "revoke", "rename", "notes", "allowlist", "grant", "block", "unblock", "backup", "push-test":
 		out, err := h.command(m.Command, &m)
 		if err != nil {
 			return nil, err
+		}
+		if m.Action == "agent-token" {
+			return map[string]string{"message": "", "token": out}, nil
 		}
 		result := map[string]string{"message": out}
 		if m.Action == "pair" {
