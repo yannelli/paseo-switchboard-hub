@@ -173,13 +173,22 @@ func (w *wizard) plugin(upgrade bool) error {
 	if err != nil {
 		return err
 	}
-	src, dst := filepath.Join(w.root, id), filepath.Join(tools, id)
-	fmt.Fprintf(w.out, "Trusted plugin: %s → %s\nRuns with the Paseo daemon's OS permissions.\n", src, dst)
-	if upgrade {
-		fmt.Fprintln(w.out, "Upgrade the wizard installation in place and reload it. Pairings stay intact.")
-	}
+	dst := filepath.Join(tools, id)
 	if os.Getenv("PASEO_HOST") != "" {
 		return errors.New("use the local Paseo daemon")
+	}
+	src, version, cleanup := w.pluginSource(filepath.Join(w.root, id))
+	defer cleanup()
+	label := "Trusted plugin"
+	if version != "" {
+		label += " " + version
+	}
+	fmt.Fprintf(w.out, "%s: %s → %s\nRuns with the Paseo daemon's OS permissions.\n", label, src, dst)
+	if upgrade {
+		if installed, older := olderThanInstalled(version, dst); older {
+			return fmt.Errorf("installed plugin %s is newer than %s", installed, version)
+		}
+		fmt.Fprintln(w.out, "Upgrade the wizard installation in place and reload it. Pairings stay intact.")
 	}
 	if w.mode == "" {
 		answer, err := w.ask("Type TRUST to continue", "")

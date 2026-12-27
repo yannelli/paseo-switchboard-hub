@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +25,7 @@ type wizard struct {
 	checkPort       func(string) error
 	mode, originURL string
 	both            bool
+	transport       http.RoundTripper
 }
 
 func Launch(root, action string) error {
