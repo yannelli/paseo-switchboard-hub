@@ -91,10 +91,10 @@ async function test(browser, url, host, width) {
     await navigator.serviceWorker.ready
     const names = await caches.keys()
     const cache = await caches.open(names[0])
-    const modules = await Promise.all(['queue','agents','navigation'].map(async name => !!await cache.match('/'+name+'.js')))
+    const modules = await Promise.all(['queue','agents','navigation','tokens'].map(async name => !!await cache.match('/'+name+'.js')))
     return {names,modules,api:!!await cache.match('/api/state')}
   })
-  assert.deepEqual(shell,{names:['switchboard-shell-9'],modules:[true,true,true],api:false})
+  assert.deepEqual(shell,{names:['switchboard-shell-10'],modules:[true,true,true,true],api:false})
   console.log(width,'active shell',shell.names[0])
   await send('First')
   await see('First')

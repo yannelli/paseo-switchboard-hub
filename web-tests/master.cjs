@@ -60,12 +60,14 @@ async function test(browser, dir) {
       const keys = await cdp.send('WebAuthn.getCredentials',{authenticatorId})
       assert.equal(keys.credentials.length,1)
       credential = keys.credentials[0]
+      await require('./tokens.cjs')(page,hub,url,width)
       await page.close()
     }
     const state = JSON.parse(hub('status'))
     assert.equal(state.Master,true)
-    assert.equal(state.Devices.length,3)
-    assert(state.Devices.every(d => d.Passkey && !d.Admin && d.Status === 'active'))
+    const browsers = state.Devices.filter(d => !d.MCP)
+    assert.equal(browsers.length,3)
+    assert(browsers.every(d => d.Passkey && !d.Admin && d.Status === 'active'))
     hub('master-remove')
     const removed = JSON.parse(hub('status'))
     assert(!removed.Master && removed.Devices.every(d => d.Status === 'revoked'))

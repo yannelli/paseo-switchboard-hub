@@ -15,7 +15,7 @@ export function accessKey({self, peers}) {
 
 export function displayKey({state, events}, offline) {
   const {self, peers, passkey, masterAvailable, vapid} = state
-  return JSON.stringify([offline, self.name, self.projects, passkey, masterAvailable, vapid,
+  return JSON.stringify([offline, state.tokenManager, self.name, self.projects, passkey, masterAvailable, vapid,
     peers.map(({seen, ...peer}) => [peer, stale({...peer, seen}) ? seen : null]),
     events.map(event => event.id)])
 }

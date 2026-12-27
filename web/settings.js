@@ -1,4 +1,5 @@
 import {age, button, dialog, el, field, form, input, keyedRows, modal, notify, select, stamp} from './ui.js'
+import {tokenSettings} from './tokens.js'
 import {stale} from './model.js'
 import {fingerprint} from './device.js'
 
@@ -129,13 +130,15 @@ export function settings(app) {
   const {self} = app.cache.state
   const key = el('code')
   app.run(async () => { key.textContent = await fingerprint(self.key) })
+  const tokens = tokenSettings(app)
   const synced = el('p')
   const projects = el('div')
   let access = passkeys(app)
   let alerts = notifications(app)
   let previous = app.cache.state, lastDisplay
   const sheet = el('div','sheet',el('h1','','Settings'),
-    section(self.name, location.host, synced, key, projects),access,alerts,
+    section(self.name, location.host, synced, key, projects),
+    section('Agent tokens', 'Use the MCP URL for HTTP clients and the hub URL for Pi.', tokens),access,alerts,
     section('Keyboard','Inbox shortcuts',el('p','','/ Search · C Compose · J / K Move · R Reply · Esc Back')),
     section('Local data','Remove this pairing, notes and offline history.',button('Forget device', () => {
       modal('Forget this device?', el('p','','You will need a new code to pair again.'),
@@ -143,6 +146,7 @@ export function settings(app) {
     }, 'danger')))
   sheet.update = () => {
     const {state} = app.cache
+    tokens.update()
     const time = stamp(app.cache.synced)
     const display = JSON.stringify([state.self.name,state.self.projects,state.passkey,state.masterAvailable,Boolean(state.vapid),time])
     if (lastDisplay === display) return

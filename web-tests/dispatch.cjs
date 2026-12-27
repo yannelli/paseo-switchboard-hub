@@ -69,17 +69,17 @@ async function exercise(browser,url,hub,rpc,hostFingerprint) {
   }
   await page.goto(url+'/mark.svg')
   await page.evaluate(async () => {
-    await caches.open('switchboard-shell-8')
+    await caches.open('switchboard-shell-9')
     await caches.open('dispatch-shell-2')
   })
   await page.goto(url)
   await page.evaluate(async () => {await navigator.serviceWorker.ready})
-  assert.deepEqual(await page.evaluate(() => caches.keys()),['dispatch-shell-2','switchboard-shell-9'])
+  assert.deepEqual(await page.evaluate(() => caches.keys()),['dispatch-shell-2','switchboard-shell-10'])
   await page.goto(url+'/dispatch/')
   await page.evaluate(async code => {await (await import('/master.js')).masterProof(code)},hub('master-code'))
   await page.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.scriptURL.endsWith('/dispatch/sw.js') &&
     navigator.serviceWorker.controller?.scriptURL.endsWith('/dispatch/sw.js'))
-  assert.deepEqual(await page.evaluate(() => caches.keys()),['switchboard-shell-9','dispatch-shell-3'])
+  assert.deepEqual(await page.evaluate(() => caches.keys()),['switchboard-shell-10','dispatch-shell-3'])
   const install = await page.evaluate(async () => {
     const manifest = await (await fetch(document.querySelector('link[rel=manifest]').href)).json()
     const apple = document.querySelector('link[rel=apple-touch-icon]')

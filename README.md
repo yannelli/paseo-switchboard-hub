@@ -46,7 +46,7 @@ For the plugin, confirm the hub URL, pick a unique host name and enter the eight
 
 ## Upgrade an existing installation
 
-For 0.6.0, back up the hub and plugin data. Upgrade the hub manually first and verify the version and `/health` (HTTP 204). Then upgrade Switchboard on each host and [Dispatch](#install-dispatch-on-a-phone) separately on the board host. The setup kit includes Switchboard, not Dispatch. Close all open tabs and installed app windows for each web app, then reopen it online to activate its updated shell. Keep site data to retain device keys.
+For 0.7.0, back up the hub and plugin data. Upgrade the hub manually first and verify the version and `/health` (HTTP 204). Then upgrade Switchboard on each host and [Dispatch](#install-dispatch-on-a-phone) separately on the board host. The setup kit includes Switchboard, not Dispatch. Close all open tabs and installed app windows for each web app, then reopen it online to activate its updated shell. Keep site data to retain device keys.
 
 Extract the **new** kit and run **Upgrade** from the table above. Run it first on the hub computer and then on each separate Paseo computer. Use the original account and the same `SWITCHBOARD_DATA` and `PASEO_HOME` if customized. On a computer with both components, run it once. You don't need to pair again.
 
@@ -114,7 +114,13 @@ GitHub Actions publishes every release from a `vMAJOR.MINOR.PATCH` tag. Never re
 
 ## Pair an external agent
 
-On the hub machine run `switchboard agent-token review-bot`. Use a unique name for each agent. Save the printed token in the client’s secret store. In Strict mode approve the device within ten minutes and grant a project. Pause or revoke it in **Manage hub**. To replace a lost token, revoke the device and issue a new one.
+On a Paseo admin host, open **Network → Manage hub → Agent tokens**. Copy the MCP URL for HTTP clients or the hub URL for Pi. Enter a unique name for each agent and select **Generate token**. Save the token in the client’s secret store before choosing **Done**. The hub shows the token only at creation.
+
+To manage tokens in the hub web app, enable a passkey in **Settings**. In Paseo, open **Manage hub → Devices**, select **Manage** next to that browser and choose **Enable token management → Allow token management**. This grants access to every agent token and its project permissions. It grants no other hub administration rights. Each browser needs separate approval. Choose **Remove token access** to withdraw it.
+
+In the browser, open **Settings → Agent tokens → New token**. In either interface, choose **Review → Approve** within ten minutes in Strict mode and grant the agent a project. Use **Manage** to rename, pause, resume or revoke a token and edit project access. To replace a lost token, revoke it and issue a new one.
+
+From the hub terminal, `switchboard agent-token review-bot` creates a token. Use `switchboard status` to find a passkey browser’s ID and `switchboard token-manager ID on` or `off` to change its token access.
 
 **HTTP MCP** uses the Streamable HTTP endpoint `https://hub.example.com/mcp`. Configure your client to send `Authorization: Bearer <token>` on every request. The hub handles plaintext for external agents while processing their calls. The token contains the agent’s private key. The hub stores its digest and public key. Other paired devices keep their own keys.
 
@@ -168,6 +174,7 @@ Forward these routes unchanged. Do not log credentials or request bodies.
 | Client | POST paths | WebSocket |
 | --- | --- | --- |
 | Switchboard hosts and inbox | `/api/pair`, `/api/state`, `/api/publish`, `/api/send`, `/api/inbox`, `/api/ack`, `/api/notifications`, `/api/manage` | `/api/watch` |
+| HTTP MCP and standalone Pi | `/mcp` | None |
 | Host relay and updates | `/api/dispatch`, `/api/update-version`, `/api/update-poll` | None required for polling |
 | Passkeys | `/api/register`, `/api/enroll`, `/api/login`, `/api/unlock`, `/api/owner-unlock`, `/api/master-register`, `/api/master-enroll`, `/api/master-login`, `/api/master-finish` | None |
 | Dispatch phone | `/dispatch/api/pair`, `/dispatch/api/unlock`, `/dispatch/api/lock`, `/dispatch/api/approve`, `/dispatch/api/sync`, `/dispatch/api/notifications` | `/dispatch/api/watch` |
