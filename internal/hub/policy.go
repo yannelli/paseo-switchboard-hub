@@ -128,8 +128,8 @@ func setStrict(tx *sql.Tx, value string) error {
 		return invalid
 	}
 	// The other mode may have different aliases, titles and restrictions. Wait for a fresh profile.
-	if _, err := tx.Exec(`UPDATE devices SET data=json_set(data,'$.endpoints',json('[]'))
-		WHERE json_array_length(data,'$.endpoints')>0 AND (SELECT strict FROM policy)<>?`, value == "on"); err != nil {
+	if _, err := tx.Exec(`UPDATE devices SET data=json_remove(json_set(data,'$.endpoints',json('[]')),'$.workspaces')
+		WHERE (SELECT strict FROM policy)<>?`, value == "on"); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("UPDATE policy SET strict=?", value == "on"); err != nil {
@@ -160,6 +160,7 @@ func setStrict(tx *sql.Tx, value string) error {
 }
 
 func (d *device) withdraw(project string) {
+	d.Workspaces = slices.DeleteFunc(d.Workspaces, func(w Workspace) bool { return w.Project == project })
 	d.Endpoints = slices.DeleteFunc(d.Endpoints, func(e Endpoint) bool { return e.Project == project })
 }
 

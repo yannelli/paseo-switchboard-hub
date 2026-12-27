@@ -110,6 +110,14 @@ func visible(d, self *device) Peer {
 	p := d.Peer
 	p.Projects = map[string]string{}
 	p.Endpoints = []Endpoint{}
+	p.Workspaces = nil
+	if d.allowAll && self.allowAll {
+		for _, w := range d.Workspaces {
+			if d.Projects[w.Project] != "" && self.Projects[w.Project] != "" {
+				p.Workspaces = append(p.Workspaces, w)
+			}
+		}
+	}
 	for id, perm := range d.Projects {
 		if self.Projects[id] == "" {
 			continue
@@ -171,7 +179,7 @@ func (h *Hub) state(tx *sql.Tx, self *device, candidates []string) (any, error) 
 			return nil, err
 		}
 	}
-	return map[string]any{"updates": self.Kind == "host", "endpointStatus": true, "endpointReadOnly": true, "masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
+	return map[string]any{"updates": self.Kind == "host", "directory": true, "endpointStatus": true, "endpointReadOnly": true, "masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
 }
 func publish(d *device, p Profile) error {
 	if d.Kind != "host" {
@@ -185,13 +193,21 @@ func publish(d *device, p Profile) error {
 			return invalid
 		}
 	}
+	if len(p.Workspaces) > 4096 {
+		return invalid
+	}
+	for _, w := range p.Workspaces {
+		if !d.allowAll || d.grant(w.Project) == "" || !opaque.MatchString(w.ID) || len(w.Name) > 320 {
+			return invalid
+		}
+	}
 	found := map[string]bool{}
 	for _, e := range p.Endpoints {
 		k := e.Project + ":" + e.Address
 		if d.grant(e.Project) == "" {
 			return denied
 		}
-		if found[k] || !slug.MatchString(e.Address) || len(e.Title) > 180 || len(e.Capabilities) > 32 {
+		if len(e.Workspace) > 128 || len(e.Provider) > 80 || (!d.allowAll && (e.Workspace != "" || e.Provider != "")) || found[k] || !slug.MatchString(e.Address) || len(e.Title) > 180 || len(e.Capabilities) > 32 {
 			return invalid
 		}
 		if e.Status != "" && (!d.allowAll || e.Address == "owner" || e.Status != "running" && e.Status != "idle") {

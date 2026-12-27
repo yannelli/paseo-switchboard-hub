@@ -57,7 +57,14 @@ type Hub struct {
 	logs            hubLogs
 }
 
+type Workspace struct {
+	Project string `json:"project"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+}
 type Endpoint struct {
+	Workspace    string   `json:"workspace,omitempty"`
+	Provider     string   `json:"provider,omitempty"`
 	ReadOnly     bool     `json:"readOnly,omitempty"`
 	Project      string   `json:"project"`
 	Address      string   `json:"address"`
@@ -66,10 +73,11 @@ type Endpoint struct {
 	Status       string   `json:"status,omitempty"`
 }
 type Profile struct {
-	Description string     `json:"description"`
-	Tags        []string   `json:"tags"`
-	Platform    string     `json:"platform"`
-	Endpoints   []Endpoint `json:"endpoints"`
+	Workspaces  []Workspace `json:"workspaces,omitempty"`
+	Description string      `json:"description"`
+	Tags        []string    `json:"tags"`
+	Platform    string      `json:"platform"`
+	Endpoints   []Endpoint  `json:"endpoints"`
 }
 type Peer struct {
 	ID       string            `json:"id"`
