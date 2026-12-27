@@ -25,7 +25,7 @@ func toolsDir() (string, error) {
 }
 
 func privateDir(path string) error {
-	if err := os.Mkdir(path, 0700); !errors.Is(err, fs.ErrExist) {
+	if err := os.MkdirAll(path, 0700); err != nil {
 		return err
 	}
 	info, err := os.Lstat(path)
@@ -101,10 +101,47 @@ func (w *wizard) native(manage bool) error {
 	if err = privateDir(bin); err != nil {
 		return err
 	}
-	if err = copyBinary(w.exe, dst); err != nil {
+	if info, e := os.Lstat(dst); e == nil {
+		if !info.Mode().IsRegular() {
+			return errors.New("expected a regular hub binary")
+		}
+		if ok, e := w.confirm("Back up and replace the existing hub binary?"); e != nil || !ok {
+			return e
+		}
+		if !setup {
+			upgrade := *w
+			upgrade.mode = "upgrade"
+			if err = upgrade.upgradeNative(); err != nil {
+				return err
+			}
+			cfg, err := hub.ReadConfig(data)
+			if err != nil {
+				return err
+			}
+			if w.both {
+				w.originURL = cfg.URL
+			}
+			if running, err := exists(filepath.Join(data, "running")); err != nil || running {
+				return err
+			}
+		} else {
+			stage, err := os.MkdirTemp(bin, "reinstall-")
+			if err != nil {
+				return err
+			}
+			next := filepath.Join(stage, filepath.Base(dst))
+			if err = copyBinary(w.exe, next); err != nil {
+				return err
+			}
+			if err = swap(dst, next, stage, func() error { return w.exec(dst, "setup") }); err != nil {
+				return err
+			}
+		}
+	} else if !os.IsNotExist(e) {
+		return e
+	} else if err = copyBinary(w.exe, dst); err != nil {
 		return err
-	}
-	if setup {
+	} else if setup {
 		if err = w.exec(dst, "setup"); err != nil {
 			if _, e := os.Stat(filepath.Join(data, "config.json")); os.IsNotExist(e) {
 				return errors.Join(err, os.Remove(dst))
@@ -175,6 +212,24 @@ func (w *wizard) plugin(upgrade bool) error {
 	}
 	if err = privateDir(tools); err != nil {
 		return err
+	}
+	if !upgrade {
+		present, e := exists(dst)
+		if e != nil {
+			return e
+		}
+		receipt, e := exists(filepath.Join(tools, "plugin-installed"))
+		if e != nil {
+			return e
+		}
+		if present || receipt {
+			if ok, e := w.confirm("Back up and replace the plugin files at " + dst + "?"); e != nil || !ok {
+				return e
+			}
+			repair := *w
+			repair.mode = "repair"
+			return repair.plugin(true)
+		}
 	}
 	if upgrade {
 		if enrolled, e := exists(filepath.Join(tools, "plugin-updates.json")); e != nil {

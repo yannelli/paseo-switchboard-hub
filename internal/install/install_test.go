@@ -2,7 +2,6 @@ package install
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -116,8 +115,8 @@ func TestNativeInstall(t *testing.T) {
 	}
 	f.expect(t, dst+" setup", dst+" start")
 	writeFile(t, f.exe, "different binary")
-	f.in = strings.NewReader("1\n1\ny\n")
-	if err := f.start(); !errors.Is(err, os.ErrExist) {
+	f.in = strings.NewReader("1\n1\ny\nn\n")
+	if err := f.start(); err != nil {
 		t.Fatalf("repeat install: %v", err)
 	}
 	if body, err := os.ReadFile(dst); err != nil || string(body) != "test binary" {
@@ -154,8 +153,8 @@ func TestTrustedPlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(src, "server", "plugin.js"), "edited")
-	f.in = strings.NewReader("2\nTRUST\n")
-	if err := f.start(); !errors.Is(err, os.ErrExist) {
+	f.in = strings.NewReader("2\nTRUST\nn\n")
+	if err := f.start(); err != nil {
 		t.Fatalf("repeat plugin install: %v", err)
 	}
 	if body, err := os.ReadFile(filepath.Join(dst, "server", "plugin.js")); err != nil || string(body) != "original" {
@@ -224,4 +223,29 @@ func TestPluginRejectsLinks(t *testing.T) {
 		t.Fatal("plugin with symlink accepted")
 	}
 	f.expect(t)
+}
+
+func TestReplaceInstall(t *testing.T) {
+	f := testWizard(t, "1", "1", "y", "y", "n")
+	dst, _, _ := nativePaths(filepath.Join(f.home, ".switchboard-tools"))
+	writeFile(t, dst, "old")
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, dst+" setup")
+	if data, _ := os.ReadFile(dst); string(data) != "test binary" {
+		t.Fatal("binary not replaced")
+	}
+	f.in = strings.NewReader("2\nTRUST\ny\nTRUST\n")
+	plugin := filepath.Join(f.home, ".switchboard-tools", pluginID)
+	writeFile(t, filepath.Join(plugin, "old"), "backup")
+	writeFile(t, filepath.Join(f.root, pluginID, "paseo-plugin.json"), `{"id":"paseo-switchboard"}`)
+	f.respond = func(c *exec.Cmd) (string, error) { return "[]", nil }
+	if err := f.start(); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, dst+" setup", "paseo plugin ls --json", "paseo plugin add "+plugin)
+	if _, err := os.Stat(filepath.Join(plugin, "paseo-plugin.json")); err != nil {
+		t.Fatal(err)
+	}
 }
