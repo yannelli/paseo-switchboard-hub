@@ -59,7 +59,7 @@ func (h *Hub) api(w http.ResponseWriter, r *http.Request) {
 	op := r.PathValue("op")
 	limit := int64(65536)
 	if op == "publish" {
-		limit = 2 << 20
+		limit = 12 << 20
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	var out any

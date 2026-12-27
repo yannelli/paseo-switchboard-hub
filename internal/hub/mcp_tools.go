@@ -67,6 +67,11 @@ func (h *Hub) agentDirectory(tx *sql.Tx, d *device, a agentArgs) (object, error)
 				add(object{"peer": p.ID, "host": p.Name, "workspace": w})
 			}
 		}
+		for _, c := range p.Chats {
+			if (a.Project == "" || a.Project == c.Project) && (a.Address == "" || a.Address == c.Address) && (a.Workspace == "" || a.Workspace == c.Workspace) {
+				add(object{"peer": p.ID, "host": p.Name, "thread": c, "outbound": false})
+			}
+		}
 		for _, e := range p.Endpoints {
 			if (a.Project == "" || a.Project == e.Project) && (a.Address == "" || a.Address == e.Address) && (a.Workspace == "" || a.Workspace == e.Workspace) {
 				add(object{"peer": p.ID, "host": p.Name, "online": p.Online, "endpoint": e, "outbound": d.writable(e.Project, "agent")})

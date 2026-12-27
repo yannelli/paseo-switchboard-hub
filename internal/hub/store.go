@@ -27,7 +27,7 @@ import (
 	_ "time/tzdata"
 )
 
-const Version = "0.6.0"
+const Version = "0.6.1"
 const schema = `
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT UNIQUE, token TEXT UNIQUE, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS policy (id INTEGER PRIMARY KEY, strict INTEGER NOT NULL, revision INTEGER NOT NULL, recovery INTEGER NOT NULL);
@@ -72,7 +72,16 @@ type Endpoint struct {
 	Capabilities []string `json:"capabilities"`
 	Status       string   `json:"status,omitempty"`
 }
+type Chat struct {
+	Project   string `json:"project"`
+	Address   string `json:"address"`
+	Title     string `json:"title"`
+	Status    string `json:"status"`
+	Workspace string `json:"workspace,omitempty"`
+	Provider  string `json:"provider,omitempty"`
+}
 type Profile struct {
+	Chats       []Chat      `json:"chats,omitempty"`
 	Workspaces  []Workspace `json:"workspaces,omitempty"`
 	Description string      `json:"description"`
 	Tags        []string    `json:"tags"`

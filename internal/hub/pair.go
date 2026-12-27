@@ -112,7 +112,13 @@ func visible(d, self *device) Peer {
 	p.Projects = map[string]string{}
 	p.Endpoints = []Endpoint{}
 	p.Workspaces = nil
+	p.Chats = nil
 	if d.allowAll && self.allowAll {
+		for _, c := range d.Chats {
+			if d.Projects[c.Project] != "" && self.Projects[c.Project] != "" {
+				p.Chats = append(p.Chats, c)
+			}
+		}
 		for _, w := range d.Workspaces {
 			if d.Projects[w.Project] != "" && self.Projects[w.Project] != "" {
 				p.Workspaces = append(p.Workspaces, w)
@@ -183,7 +189,7 @@ func (h *Hub) state(tx *sql.Tx, self *device, candidates []string) (any, error) 
 			return nil, err
 		}
 	}
-	return map[string]any{"updates": self.Kind == "host", "directory": true, "endpointStatus": true, "endpointReadOnly": true, "masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
+	return map[string]any{"updates": self.Kind == "host", "chatDirectory": true, "directory": true, "endpointStatus": true, "endpointReadOnly": true, "masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
 }
 func publish(d *device, p Profile) error {
 	if d.Kind != "host" {
@@ -194,6 +200,14 @@ func publish(d *device, p Profile) error {
 	}
 	for _, t := range p.Tags {
 		if len(t) > 80 {
+			return invalid
+		}
+	}
+	if len(p.Chats) > 20000 {
+		return invalid
+	}
+	for _, c := range p.Chats {
+		if !d.allowAll || d.grant(c.Project) == "" || !slug.MatchString(c.Address) || c.Address == "owner" || len(c.Title) > 180 || len(c.Status) > 32 || len(c.Workspace) > 128 || len(c.Provider) > 80 {
 			return invalid
 		}
 	}
