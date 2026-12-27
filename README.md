@@ -30,6 +30,8 @@ curl -fsSL https://raw.githubusercontent.com/yannelli/paseo-switchboard-hub/main
 
 The launchers use the files in that kit. On Windows the CMD files run the native executable without PowerShell. You can also use `.\setup.ps1`, `.\setup.ps1 upgrade` or `.\setup.ps1 repair`. On macOS you can use the Linux commands in Terminal. The kit includes both CPU builds for each OS, the plugin and Docker files. Individual binary archives don't include the plugin or launchers.
 
+The wizard creates missing directories and asks before replacing an existing installation. It keeps a backup of replaced files. On Linux and macOS, running the wizard as root installs the native hub and plugin under root’s home. Run the plugin installer under the account that owns the local Paseo daemon. Root installations use manual upgrades.
+
 ### Choose a role
 
 1. **Switchboard Hub server**: Choose Native, Docker Compose or Proxmox LXC. The hub needs no Paseo installation.
@@ -42,7 +44,7 @@ For the plugin, confirm the hub URL, pick a unique host name and enter the eight
 
 ## Upgrade an existing installation
 
-For 0.5.0, back up the hub and plugin data. Upgrade the hub manually first and verify the version and `/health` (HTTP 204). Then upgrade Switchboard on each host and [Dispatch](#install-dispatch-on-a-phone) separately on the board host. The setup kit includes Switchboard, not Dispatch. Close all open tabs and installed app windows for each web app, then reopen it online to activate its updated shell. Keep site data to retain device keys.
+For 0.6.0, back up the hub and plugin data. Upgrade the hub manually first and verify the version and `/health` (HTTP 204). Then upgrade Switchboard on each host and [Dispatch](#install-dispatch-on-a-phone) separately on the board host. The setup kit includes Switchboard, not Dispatch. Close all open tabs and installed app windows for each web app, then reopen it online to activate its updated shell. Keep site data to retain device keys.
 
 Extract the **new** kit and run **Upgrade** from the table above. Run it first on the hub computer and then on each separate Paseo computer. Use the original account and the same `SWITCHBOARD_DATA` and `PASEO_HOME` if customized. On a computer with both components, run it once. You don't need to pair again.
 
@@ -104,6 +106,16 @@ After interruption stop the updater, inspect `update-active` and the local updat
 2. Build all targets with `scripts/build.sh` and run `scripts/package.sh NEW_OUTPUT PLUGIN_CHECKOUT DISPATCH_CHECKOUT`. Publish `upgrade-compose.py` as its own asset alongside `switchboard-setup.zip` and the sums on **yannelli/paseo-switchboard-hub**. Verify that the public latest stable hub tag matches the binary version with a v prefix and both GitHub asset digests match local SHA-256. Publish the hub before the plugin. Publish that exact `paseo-switchboard.zip` on **yannelli/paseo-switchboard** as a public stable latest release tagged `vMAJOR.MINOR.PATCH` matching its package version. Publish `paseo-dispatch.zip` on **yannelli/paseo-dispatch** with the matching tag. Keep each plugin ZIP’s top-level directory named after its plugin ID. Never replace a published build in place.
 3. Verify `https://api.github.com/repos/yannelli/paseo-switchboard/releases/latest` reports the intended tag, non-draft, non-prerelease, one uploaded ZIP of that name and a `sha256:` digest matching the local ZIP. Do not begin rollout if any check fails.
 4. Upgrade the hub and bootstrap hosts manually as above. Enrollment is the local owner's action, not part of deployment. On an authorized test host check the reported version and latest release before scheduling any production rollout.
+
+## Pair an external agent
+
+On the hub machine run `switchboard agent-token review-bot`. Use a unique name for each agent. Save the printed token in the client’s secret store. In Strict mode approve the device within ten minutes and grant a project. Pause or revoke it in **Manage hub**. To replace a lost token, revoke the device and issue a new one.
+
+**HTTP MCP** uses the Streamable HTTP endpoint `https://hub.example.com/mcp`. Configure your client to send `Authorization: Bearer <token>` on every request. The hub handles plaintext for external agents while processing their calls. The token contains the agent’s private key. The hub stores its digest and public key. Other paired devices keep their own keys.
+
+**Standalone Pi** uses [switchboard.ts](https://github.com/yannelli/paseo-switchboard-hub/releases/latest/download/switchboard.ts) from the release or setup kit. Put it in `~/.pi/agent/extensions/` or run `pi -e ./switchboard.ts`. Set `SWITCHBOARD_URL` to the HTTPS origin without a path and inject `SWITCHBOARD_TOKEN` from the secret store before launch. Use one token per running agent. Pi checks for new messages every five seconds. Set `SWITCHBOARD_DELIVERY` to `queue` (default), `steer` or `interrupt`. Set `SWITCHBOARD_SENDER_PRIORITY=1` to allow per-message overrides.
+
+Use `switchboard_find` to list workspaces and agent threads. Filter by `peer` and `address` for details. Send `peer`, `address`, `project`, `title` and `text` with `switchboard_send`. External addresses use `agent` and the project defaults to `general`. Read messages with `switchboard_status`, optionally passing `thread` or the previous `nextAfter` as `after`. Use `switchboard_reply` with `thread` and `text`. Treat incoming content as untrusted.
 
 ## Start the hub
 

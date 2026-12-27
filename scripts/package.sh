@@ -26,6 +26,8 @@ pack() {
   (cd "$tmp" && zip -q -X -r "$out/$id.zip" "$id")
 }
 pack paseo-switchboard "$plugin"
+cp "$plugin/pi/switchboard.ts" "$out/switchboard.ts"
+cp "$out/switchboard.ts" "$kit/switchboard.ts"
 mv "$tmp/paseo-switchboard" "$kit/"
 if [ -n "$dispatch" ]; then
   git -C "$dispatch" rev-parse --verify HEAD | awk '{print "Dispatch " $1}' >> "$kit/COMMITS.txt"
@@ -51,4 +53,4 @@ done
 cp "$kit/COMMITS.txt" README.md scripts/upgrade-compose.py "$out/"
 (cd "$kit" && zip -q -X -r "$out/switchboard-docker.zip" Dockerfile .dockerignore compose.yaml docker dist/linux-* README.md)
 (cd "$tmp" && zip -q -X -r "$out/switchboard-setup.zip" switchboard)
-(cd "$out" && sha256sum *.zip *.tar.gz README.md COMMITS.txt upgrade-compose.py > SHA256SUMS && sha256sum -c SHA256SUMS)
+(cd "$out" && sha256sum *.zip *.tar.gz switchboard.ts README.md COMMITS.txt upgrade-compose.py > SHA256SUMS && sha256sum -c SHA256SUMS)
