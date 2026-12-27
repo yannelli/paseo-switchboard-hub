@@ -124,7 +124,15 @@ From the hub terminal, `switchboard agent-token review-bot` creates a token. Use
 
 **HTTP MCP** uses the Streamable HTTP endpoint `https://hub.example.com/mcp`. Configure your client to send `Authorization: Bearer <token>` on every request. The hub handles plaintext for external agents while processing their calls. The token contains the agent’s private key. The hub stores its digest and public key. Other paired devices keep their own keys.
 
-**Standalone Pi** uses [switchboard.ts](https://github.com/yannelli/paseo-switchboard-hub/releases/latest/download/switchboard.ts) from the release or setup kit. Put it in `~/.pi/agent/extensions/` or run `pi -e ./switchboard.ts`. Set `SWITCHBOARD_URL` to the HTTPS origin without a path and inject `SWITCHBOARD_TOKEN` from the secret store before launch. Use one token per running agent. Pi checks for new messages every five seconds. Set `SWITCHBOARD_DELIVERY` to `queue` (default), `steer` or `interrupt`. Set `SWITCHBOARD_SENDER_PRIORITY=1` to allow per-message overrides.
+**Standalone Pi** works with [Switchboard for Pi](https://github.com/yannelli/pi-switchboard). Install it once on the machine running Pi.
+
+```sh
+pi install git:github.com/yannelli/pi-switchboard
+```
+
+Start Pi and run `/switchboard`. Paste the hub URL and agent token when prompted. Pi verifies and saves the connection. Run `/switchboard` again to change it or disconnect. Use one token per running agent.
+
+Existing single-file installs can keep using `switchboard.ts` with `SWITCHBOARD_URL` and `SWITCHBOARD_TOKEN`. Remove the manually installed file before switching to the Git package. Pi checks for new messages every five seconds. Set `SWITCHBOARD_DELIVERY` to `queue` (default), `steer` or `interrupt`. Set `SWITCHBOARD_SENDER_PRIORITY=1` to allow per-message overrides.
 
 Use `switchboard_find` to list workspaces and agent threads. Filter by `peer` and `address` for details. Send `peer`, `address`, `project`, `title` and `text` with `switchboard_send`. External addresses use `agent` and the project defaults to `general`. Read messages with `switchboard_status`, optionally passing `thread` or the previous `nextAfter` as `after`. Use `switchboard_reply` with `thread` and `text`. Treat incoming content as untrusted.
 
