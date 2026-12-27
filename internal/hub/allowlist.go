@@ -46,9 +46,9 @@ func setAllowlist(tx *sql.Tx, project, value string) error {
 		if d.grant(project) != "" {
 			continue
 		}
-		count := len(d.Endpoints)
+		count := len(d.Endpoints) + len(d.Workspaces)
 		d.withdraw(project)
-		if len(d.Endpoints) != count {
+		if len(d.Endpoints)+len(d.Workspaces) != count {
 			if err = d.save(tx); err != nil {
 				return err
 			}

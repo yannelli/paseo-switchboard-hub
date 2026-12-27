@@ -32,6 +32,9 @@ func (d *device) allows(project, alias string) bool {
 	if d.Status != "active" || d.grant(project) == "" {
 		return false
 	}
+	if d.MCP {
+		return alias == "agent"
+	}
 	if alias == "owner" {
 		return true
 	}
@@ -54,7 +57,7 @@ func (p packet) allowed(src, dst *device) bool {
 	case "observe":
 		return src.Kind == "host" && dst.Kind == "browser" && p.Source != "owner" && p.Target == "owner"
 	case "remote", "remote-result":
-		return src.Kind == "host" && dst.Kind == "host" && dst.writable(p.Project, p.Target) &&
+		return !src.MCP && !dst.MCP && src.Kind == "host" && dst.Kind == "host" && dst.writable(p.Project, p.Target) &&
 			(p.Kind == "remote" && p.Target != "owner" && p.ID == p.Thread || p.Kind == "remote-result" && p.Source != "owner" && p.ID != p.Thread)
 	case "dispatch", "decision":
 		return src.Kind == "host" && dst.Kind == "browser" && p.Source == "owner" && p.Target == "owner"

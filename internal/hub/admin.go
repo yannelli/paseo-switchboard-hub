@@ -182,7 +182,7 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 		detail := actor + c.Action + " " + d.Name
 		switch c.Action {
 		case "admin":
-			if d.Kind != "host" || d.Status != "active" || c.Value != "on" && c.Value != "off" {
+			if d.MCP || d.Kind != "host" || d.Status != "active" || c.Value != "on" && c.Value != "off" {
 				return invalid
 			}
 			d.Admin = c.Value == "on"

@@ -77,6 +77,7 @@ func run() (resultErr error) {
   switchboard serve            Serve from SWITCHBOARD_DATA
   switchboard manage           Open the management console
   switchboard status           Print local device IDs and access
+  switchboard agent-token NAME Create a Pi or MCP token
   switchboard pair             Create a five-minute pairing code
   switchboard pair-admin       Pair a trusted Paseo administrator
   switchboard master-code      Set up a synced browser passkey
@@ -211,6 +212,15 @@ Access defaults to Allow all. Add --strict for approvals and explicit grants.`)
 		code, err := h.Do(console.Command{Action: "pair-admin"})
 		if err == nil {
 			fmt.Println("Paseo admin code (5 minutes):", code)
+		}
+		return err
+	case "agent-token":
+		if len(args) != 1 {
+			return errors.New("agent-token NAME")
+		}
+		token, err := h.NewAgentToken(args[0])
+		if err == nil {
+			fmt.Println(token)
 		}
 		return err
 	case "migrate":

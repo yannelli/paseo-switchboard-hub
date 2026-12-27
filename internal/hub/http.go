@@ -17,6 +17,8 @@ import (
 
 func (h *Hub) Handler(assets fs.FS) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /mcp", h.mcp)
+	mux.HandleFunc("GET /mcp", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusMethodNotAllowed) })
 	mux.HandleFunc("POST /api/{op}", h.api)
 	mux.HandleFunc("POST /api/dispatch", h.dispatchAPI)
 	mux.HandleFunc("POST /dispatch/api/{op}", h.dispatchAPI)

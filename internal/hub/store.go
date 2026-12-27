@@ -27,7 +27,7 @@ import (
 	_ "time/tzdata"
 )
 
-const Version = "0.5.0"
+const Version = "0.6.0"
 const schema = `
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT UNIQUE, token TEXT UNIQUE, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS policy (id INTEGER PRIMARY KEY, strict INTEGER NOT NULL, revision INTEGER NOT NULL, recovery INTEGER NOT NULL);
@@ -80,6 +80,7 @@ type Profile struct {
 	Endpoints   []Endpoint  `json:"endpoints"`
 }
 type Peer struct {
+	External bool              `json:"external,omitempty"`
 	ID       string            `json:"id"`
 	Name     string            `json:"name"`
 	Kind     string            `json:"kind"`
@@ -90,6 +91,7 @@ type Peer struct {
 	Profile
 }
 type device struct {
+	MCP bool `json:",omitempty"`
 	Peer
 	Status, Notes string
 	Admin         bool
@@ -300,7 +302,7 @@ func (h *Hub) authenticate(tx *sql.Tx, token, session string, unlock bool) (*dev
 		return nil, err
 	}
 	d, err := h.identity(tx, token, session, unlock)
-	if err == nil && d.Dispatch {
+	if err == nil && (d.Dispatch || d.MCP) {
 		return nil, denied
 	}
 	return d, err

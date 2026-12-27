@@ -108,6 +108,7 @@ func (h *Hub) pair(tx *sql.Tx, r pairing) (any, error) {
 
 func visible(d, self *device) Peer {
 	p := d.Peer
+	p.External = d.MCP
 	p.Projects = map[string]string{}
 	p.Endpoints = []Endpoint{}
 	p.Workspaces = nil
@@ -123,6 +124,9 @@ func visible(d, self *device) Peer {
 			continue
 		}
 		p.Projects[id] = perm
+		if d.MCP {
+			p.Endpoints = append(p.Endpoints, Endpoint{Project: id, Address: "agent", Title: d.Name, Capabilities: []string{"message", "ask", "delegate", "reply"}})
+		}
 		if d.Kind == "browser" {
 			p.Endpoints = append(p.Endpoints, Endpoint{Project: id, Address: "owner", Title: "Owner", Capabilities: []string{"message", "ask", "reply"}})
 		}
