@@ -189,7 +189,7 @@ func (h *Hub) state(tx *sql.Tx, self *device, candidates []string) (any, error) 
 			return nil, err
 		}
 	}
-	return map[string]any{"tokenManager": self.TokenManager && self.canManageTokens(), "updates": self.Kind == "host", "chatDirectory": true, "directory": true, "endpointStatus": true, "endpointReadOnly": true, "masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
+	return map[string]any{"messageDisclaimer": self.disclaimer, "tokenManager": self.TokenManager && self.canManageTokens(), "updates": self.Kind == "host", "chatDirectory": true, "directory": true, "endpointStatus": true, "endpointReadOnly": true, "masterAvailable": masterAvailable, "excluded": excluded, "self": visible(&current, &current), "allowAll": self.allowAll, "admin": self.Admin && self.Kind == "host", "peers": peers, "vapid": h.public, "passkey": self.Master || self.Credential != nil}, nil
 }
 func publish(d *device, p Profile) error {
 	if d.Kind != "host" {

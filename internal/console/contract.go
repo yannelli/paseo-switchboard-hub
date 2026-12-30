@@ -30,6 +30,7 @@ type Device struct {
 type Dashboard struct {
 	URL, Listen, BackupDir, Version  string
 	Locked, Strict, Recovery, Master bool
+	MessageDisclaimer                bool
 	Revision, InviteExpires          int64
 	Devices                          []Device
 	Audit, Projects                  []string

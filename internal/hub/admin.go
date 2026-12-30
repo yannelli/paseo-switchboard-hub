@@ -23,7 +23,7 @@ func (h *Hub) snapshot(tx *sql.Tx, s *console.Dashboard) error {
 	s.Listen = h.config.Listen
 	s.BackupDir = h.config.BackupDir
 	s.Version = Version
-	if e := tx.QueryRow("SELECT locked,strict,revision,recovery,(SELECT coalesce(max(expires),0) FROM invites) FROM settings,policy").Scan(&s.Locked, &s.Strict, &s.Revision, &s.Recovery, &s.InviteExpires); e != nil {
+	if e := tx.QueryRow("SELECT locked,strict,revision,recovery,disclaimer,(SELECT coalesce(max(expires),0) FROM invites) FROM settings,policy,messaging").Scan(&s.Locked, &s.Strict, &s.Revision, &s.Recovery, &s.MessageDisclaimer, &s.InviteExpires); e != nil {
 		return e
 	}
 	names, e := projectNames(tx)
@@ -108,6 +108,14 @@ func (h *Hub) command(c console.Command, auth *management) (string, error) {
 				return err
 			}
 			return audit(tx, actor+"Allowlist "+c.Project+" "+c.Value)
+		case "message-disclaimer":
+			if c.Value != "on" && c.Value != "off" {
+				return invalid
+			}
+			if _, err := tx.Exec("UPDATE messaging SET disclaimer=?", c.Value == "on"); err != nil {
+				return err
+			}
+			return audit(tx, actor+"Message disclaimer "+c.Value)
 		case "strict":
 			if err := setStrict(tx, c.Value); err != nil {
 				return err

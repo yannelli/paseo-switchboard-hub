@@ -85,6 +85,7 @@ func run() (resultErr error) {
   switchboard master-remove    Revoke the master passkey and its browsers
   switchboard admin ID on|off  Change a paired host's admin role
   switchboard strict on|off    Require approvals and explicit grants
+  switchboard message-disclaimer on|off  Show warnings on agent messages
   switchboard approve ID       Verify the fingerprint first
   switchboard grant ID PROJECT full|read|off
   switchboard block|unblock ID OTHER_ID
@@ -245,7 +246,7 @@ Access defaults to Allow all. Add --strict for approvals and explicit grants.`)
 	if len(args) > 0 {
 		c.ID = args[0]
 	}
-	if action == "strict" {
+	if action == "strict" || action == "message-disclaimer" {
 		c.Value = c.ID
 	} else if action == "grant" {
 		if len(args) != 3 {

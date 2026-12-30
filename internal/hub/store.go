@@ -31,6 +31,8 @@ const Version = "0.7.0"
 const schema = `
 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT UNIQUE, token TEXT UNIQUE, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS policy (id INTEGER PRIMARY KEY, strict INTEGER NOT NULL, revision INTEGER NOT NULL, recovery INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS messaging (id INTEGER PRIMARY KEY CHECK(id=1), disclaimer INTEGER NOT NULL);
+INSERT OR IGNORE INTO messaging VALUES(1,0);
 CREATE TABLE IF NOT EXISTS allowlists (project TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS projects (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS invites (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
@@ -111,6 +113,7 @@ type device struct {
 	Dispatch      bool              `json:",omitempty"`
 	Overrides     map[string]string `json:",omitempty"`
 	allowAll      bool
+	disclaimer    bool
 	allowlists    map[string]bool
 	Blocked       map[string]bool
 	Created       int64
@@ -251,8 +254,8 @@ func checkEnabled(tx *sql.Tx) error {
 }
 func get(tx *sql.Tx, id string) (*device, error) {
 	var s string
-	var strict bool
-	if err := tx.QueryRow("SELECT data,strict FROM devices,policy WHERE devices.id=? AND policy.id=1", id).Scan(&s, &strict); err != nil {
+	var strict, disclaimer bool
+	if err := tx.QueryRow("SELECT data,strict,disclaimer FROM devices,policy,messaging WHERE devices.id=? AND policy.id=1", id).Scan(&s, &strict, &disclaimer); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, denied
 		}
@@ -263,6 +266,7 @@ func get(tx *sql.Tx, id string) (*device, error) {
 		return nil, err
 	}
 	d.allowAll = !strict
+	d.disclaimer = disclaimer
 	if d.allowAll {
 		var err error
 		d.allowlists, err = allowlists(tx)

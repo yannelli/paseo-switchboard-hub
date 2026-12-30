@@ -52,7 +52,7 @@ func TestTokenManagerScope(t *testing.T) {
 	admin("token-manager", "desk", "on", 2, 400)
 	admin("token-manager", "phone", "on", 2, 200)
 	call("browser-token", "", "token-view", "", "", 0, 423)
-	for _, action := range []string{"view", "admin", "token-manager", "pair", "update-stop", "backup", "revoke", "pause", "grant", "rename", "unlock", "strict"} {
+	for _, action := range []string{"view", "admin", "token-manager", "pair", "update-stop", "backup", "revoke", "pause", "grant", "rename", "unlock", "strict", "message-disclaimer"} {
 		browser(action, "desk", "on", 3, 403)
 	}
 	browser("agent-token", "", "invalid name", 3, 400)

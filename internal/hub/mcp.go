@@ -75,7 +75,7 @@ func (h *Hub) mcp(w http.ResponseWriter, r *http.Request) {
 		case "ping":
 			result = object{}
 		case "tools/list":
-			result = object{"tools": agentTools()}
+			result = object{"tools": agentTools(d.disclaimer)}
 		case "tools/call":
 			var call struct {
 				Name      string

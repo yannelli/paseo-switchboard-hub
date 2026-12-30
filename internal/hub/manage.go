@@ -82,7 +82,7 @@ func (h *Hub) manage(r *http.Request) (any, error) {
 			return err
 		})
 		return s, err
-	case "agent-token", "token-manager", "approve", "admin", "pair", "master-code", "master-remove", "strict", "lock", "unlock", "pause", "resume", "revoke", "rename", "notes", "allowlist", "grant", "block", "unblock", "backup", "push-test":
+	case "agent-token", "token-manager", "approve", "admin", "pair", "master-code", "master-remove", "strict", "message-disclaimer", "lock", "unlock", "pause", "resume", "revoke", "rename", "notes", "allowlist", "grant", "block", "unblock", "backup", "push-test":
 		out, err := h.command(m.Command, &m)
 		if err != nil {
 			return nil, err

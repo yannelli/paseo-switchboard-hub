@@ -76,6 +76,36 @@ func TestLegacyAccessMigration(t *testing.T) {
 	check(true)
 }
 
+func TestMessageDisclaimer(t *testing.T) {
+	dir := t.TempDir()
+	h := openLogHub(t, dir)
+	addLogDevice(t, h)
+	// An upgrade starts with devices and policy but no messaging settings.
+	if _, err := h.db.Exec("DROP TABLE messaging"); err != nil {
+		t.Fatal(err)
+	}
+	h = openLogHub(t, dir)
+	if s, err := h.Snapshot(); err != nil || s.MessageDisclaimer {
+		t.Fatal("expected disclaimer off on upgrade", err)
+	}
+	postLogRequest(t, h, "manage", `{"action":"message-disclaimer","value":"on","revision":1}`, 403)
+	if _, err := h.Do(console.Command{Action: "admin", ID: "desk", Value: "on"}); err != nil {
+		t.Fatal(err)
+	}
+	postLogRequest(t, h, "manage", `{"action":"message-disclaimer","value":"yes","revision":2}`, 400)
+	postLogRequest(t, h, "manage", `{"action":"message-disclaimer","value":"on","revision":2}`, 200)
+	postLogRequest(t, h, "manage", `{"action":"message-disclaimer","value":"off","revision":2}`, 409)
+	h = openLogHub(t, dir)
+	s, err := h.Snapshot()
+	if err != nil || !s.MessageDisclaimer || s.Strict || s.Revision != 3 || !strings.Contains(s.Audit[0], "desk: Message disclaimer on") {
+		t.Fatal(s, err)
+	}
+	postLogRequest(t, h, "manage", `{"action":"message-disclaimer","value":"off","revision":3}`, 200)
+	if s, err := h.Snapshot(); err != nil || s.MessageDisclaimer || s.Revision != 4 {
+		t.Fatal(s, err)
+	}
+}
+
 func TestManagementAuthorization(t *testing.T) {
 	h := openLogHub(t, t.TempDir())
 	addLogDevice(t, h)
